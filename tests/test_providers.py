@@ -1,0 +1,250 @@
+"""Real provider clients against simulated HTTP responses. No network."""
+
+import asyncio
+import itertools
+import json
+from datetime import date
+
+import httpx
+import pytest
+from server import pricing, prompts
+from server.config import Settings
+from server.errors import BadAudio, ContentBlocked, ProviderError
+from server.margaret import SCENE
+from server.models import (
+    Assessment,
+    CostMeter,
+    Decision,
+    Direction,
+    Distress,
+    Line,
+    Mood,
+    Signal,
+    Speaker,
+    State,
+    Tone,
+    Willingness,
+)
+from server.providers.deepgram import DeepgramSpeechToText, DeepgramTextToSpeech
+from server.providers.gemini import GeminiModel
+
+SETTINGS = Settings(_env_file=None, mock=False, gemini_api_key="g-key", deepgram_api_key="d-key")
+CLASSIFIED = {
+    "distress": "none", "tone": "patient",
+    "signals": ["eases_cold", "not_a_signal"], "offers": ["shower", "refuses"],
+}  # fmt: skip
+
+
+@pytest.fixture(autouse=True)
+def no_pause(monkeypatch):
+    monkeypatch.setattr("server.providers.http.RETRY_PAUSE_S", 0)
+    monkeypatch.setattr("server.providers.gemini.RETRY_PAUSE_S", 0)
+
+
+class Fake:
+    """Replays responses in order and records the requests."""
+
+    def __init__(self, *responses):
+        self.responses, self.requests = list(responses), []
+
+    def transport(self):
+        def handle(request):
+            self.requests.append(request)
+            response = self.responses.pop(0)
+            if isinstance(response, Exception):
+                raise response
+            return response
+
+        return httpx.MockTransport(handle)
+
+
+def gemini_says(data, finish="STOP"):
+    text = data if isinstance(data, str) else json.dumps(data)
+    return httpx.Response(
+        200,
+        json={
+            "candidates": [{"content": {"parts": [{"text": text}]}, "finishReason": finish}],
+            "usageMetadata": {
+                "promptTokenCount": 1000, "candidatesTokenCount": 80, "thoughtsTokenCount": 20,
+            },
+        },
+    )  # fmt: skip
+
+
+def classify(fake, meter=None):
+    model = GeminiModel(SETTINGS, fake.transport())
+    return asyncio.run(model.classify("Hello", [], meter or CostMeter()))
+
+
+# Gemini
+
+
+def test_classify_parses_and_counts_real_usage():
+    fake, meter = Fake(gemini_says(CLASSIFIED)), CostMeter()
+    assert classify(fake, meter) == Assessment(
+        Tone.PATIENT,
+        frozenset({Signal.EASES_COLD}),
+        frozenset({Decision.SHOWER}),
+        Distress.NONE,
+    )
+    assert meter.usd == pytest.approx((1000 * 0.30 + 100 * 2.50) / 1e6)
+    request = fake.requests[0]
+    assert request.headers["x-goog-api-key"] == "g-key"
+    assert "g-key" not in str(request.url)
+
+
+@pytest.mark.parametrize(
+    "first",
+    [
+        httpx.Response(503),
+        httpx.ReadTimeout("slow"),
+        gemini_says("{not json"),
+        gemini_says('{"tone": "pat', finish="MAX_TOKENS"),
+        gemini_says({"tone": "patient"}),
+    ],
+)
+def test_gemini_retries_once_on_the_fallback_model(first):
+    fake = Fake(first, gemini_says(CLASSIFIED))
+    assert classify(fake).tone is Tone.PATIENT
+    assert SETTINGS.gemini_model in str(fake.requests[0].url)
+    assert SETTINGS.gemini_fallback_model in str(fake.requests[1].url)
+
+
+def test_gemini_gives_up_after_one_retry():
+    fake = Fake(httpx.Response(503), httpx.Response(503), gemini_says(CLASSIFIED))
+    with pytest.raises(ProviderError):
+        classify(fake)
+    assert len(fake.requests) == 2
+
+
+def test_gemini_does_not_retry_a_refused_request():
+    fake = Fake(httpx.Response(403))
+    with pytest.raises(ProviderError):
+        classify(fake)
+    assert len(fake.requests) == 1
+
+
+@pytest.mark.parametrize(
+    "response",
+    [
+        httpx.Response(200, json={"promptFeedback": {"blockReason": "SAFETY"}}),
+        gemini_says("", finish="PROHIBITED_CONTENT"),
+    ],
+)
+def test_blocked_content_is_reported_as_blocked(response):
+    with pytest.raises(ContentBlocked):
+        classify(Fake(response))
+
+
+def test_margaret_gets_the_whole_conversation_and_the_scene():
+    history = [Line("Hello dear.", by_student=False)]
+    for number in range(20):
+        history += [
+            Line(f"Student line {number}", by_student=True),
+            Line(f"Margaret line {number}", by_student=False),
+        ]
+    history.append(Line("Where were we?", by_student=False))  # as after a resume
+    fake = Fake(gemini_says({"text": "Hello.", "decision": "refuses"}))
+    model = GeminiModel(SETTINGS, fake.transport())
+    asyncio.run(model.reply("Latest words", history, Direction(State()), CostMeter()))
+    sent = json.loads(fake.requests[0].content)
+    everything = json.dumps(sent["contents"])
+    assert all(line.text in everything for line in history) and "Latest words" in everything
+    roles = [content["role"] for content in sent["contents"]]
+    assert roles[0] == "user" and all(a != b for a, b in itertools.pairwise(roles))
+
+
+def test_every_reply_prompt_fixes_the_scene():
+    for mood in Mood:
+        for willingness in Willingness:
+            for accept in (frozenset(), frozenset({Decision.SHOWER})):
+                state = State(mood=mood, willingness=willingness)
+                assert SCENE in prompts.reply_system(Direction(state, accept))
+    for fact in ("morning", "your own room", "care home", "offer you a shower"):
+        assert fact in SCENE
+
+
+def test_prompt_only_mentions_agreement_when_the_rules_allow_it():
+    closed = prompts.reply_system(Direction(State(willingness=Willingness.OPEN)))
+    basin = prompts.reply_system(
+        Direction(State(willingness=Willingness.AGREES), frozenset({Decision.BASIN_WASH}))
+    )
+    assert "Do not agree" in closed
+    assert "agree to a basin wash" in basin and "agree to a shower" not in basin
+
+
+# Deepgram
+
+
+def heard(text, seconds=6.0):
+    channels = [{"alternatives": [{"transcript": text, "confidence": 0.9}]}]
+    return httpx.Response(
+        200, json={"metadata": {"duration": seconds}, "results": {"channels": channels}}
+    )
+
+
+def transcribe(fake, meter=None, audio=b"sound"):
+    stt = DeepgramSpeechToText(SETTINGS, fake.transport())
+    return asyncio.run(stt.transcribe(audio, "audio/webm;codecs=opus", meter or CostMeter()))
+
+
+def test_transcribe():
+    fake, meter = Fake(heard("Hello Margaret.")), CostMeter()
+    assert transcribe(fake, meter) == "Hello Margaret."
+    assert meter.usd == pytest.approx(0.00043)
+    request = fake.requests[0]
+    assert request.url.path == "/v1/listen" and request.content == b"sound"
+    assert request.headers["authorization"] == "Token d-key"
+    assert request.headers["content-type"] == "audio/webm;codecs=opus"
+    assert dict(request.url.params) == {
+        "model": "nova-3", "language": "en-AU", "smart_format": "true",
+        "keyterm": "Margaret", "mip_opt_out": "true",
+    }  # fmt: skip
+
+
+def test_transcribe_failures():
+    with pytest.raises(BadAudio):
+        transcribe(Fake(httpx.Response(400)))
+    with pytest.raises(ProviderError):
+        transcribe(Fake(httpx.Response(401)))
+    assert transcribe(Fake(httpx.Response(500), heard("Second try."))) == "Second try."
+
+
+def test_speak_uses_different_voices():
+    fake, meter = Fake(*[httpx.Response(200, content=b"mp3")] * 2), CostMeter()
+    tts = DeepgramTextToSpeech(SETTINGS, fake.transport())
+
+    async def both():
+        await tts.speak("a" * 100, Speaker.MARGARET, meter)
+        return await tts.speak("b" * 100, Speaker.SYSTEM, meter)
+
+    speech = asyncio.run(both())
+    assert (speech.audio, speech.mime) == (b"mp3", "audio/mpeg")
+    hers, system = (dict(request.url.params) for request in fake.requests)
+    assert hers["model"] != system["model"]
+    assert hers["speed"] == "0.9" and "speed" not in system
+    assert json.loads(fake.requests[0].content) == {"text": "a" * 100}
+    assert meter.usd == pytest.approx(0.006)
+
+
+def test_missing_keys_give_a_clear_error_without_a_request():
+    bare = Settings(_env_file=None, mock=False, gemini_api_key="", deepgram_api_key="")
+    fake = Fake()
+    with pytest.raises(ProviderError, match="DEEPGRAM_API_KEY"):
+        asyncio.run(DeepgramSpeechToText(bare, fake.transport()).transcribe(b"x", "", CostMeter()))
+    with pytest.raises(ProviderError, match="GEMINI_API_KEY"):
+        asyncio.run(GeminiModel(bare, fake.transport()).classify("Hi", [], CostMeter()))
+    assert fake.requests == []
+
+
+# Prices
+
+
+def test_gemini_price_rise_applies_from_january():
+    before = pricing.gemini("gemini-3.8-flash", 1_000_000, 0, date(2026, 12, 31))
+    after = pricing.gemini("gemini-3.8-flash", 1_000_000, 0, date(2027, 1, 1))
+    assert (before, after) == (0.75, 1.50)
+
+
+def test_unknown_model_is_never_priced_as_free():
+    assert pricing.gemini("something-new", 1_000_000, 0) == 1.50

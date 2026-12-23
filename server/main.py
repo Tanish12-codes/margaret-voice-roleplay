@@ -38,6 +38,8 @@ def create_app(
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         log.info("starting mock=%s", settings.mock)
+        if missing := settings.missing_keys():
+            log.warning("missing keys: %s (set MOCK=1 to run without)", ", ".join(missing))
         yield
         await providers.close()
 

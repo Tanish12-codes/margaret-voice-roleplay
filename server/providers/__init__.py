@@ -51,8 +51,14 @@ class Providers:
 
 
 def create_providers(settings: Settings) -> Providers:
-    if not settings.mock:
-        raise RuntimeError("Only MOCK=1 is supported so far.")
-    from server.providers import mock
+    # Imported here so mock mode never loads the real clients.
+    if settings.mock:
+        from server.providers import mock
 
-    return Providers(mock.MockSpeechToText(), mock.MockModel(), mock.MockTextToSpeech())
+        return Providers(mock.MockSpeechToText(), mock.MockModel(), mock.MockTextToSpeech())
+    from server.providers.deepgram import DeepgramSpeechToText, DeepgramTextToSpeech
+    from server.providers.gemini import GeminiModel
+
+    return Providers(
+        DeepgramSpeechToText(settings), GeminiModel(settings), DeepgramTextToSpeech(settings)
+    )
