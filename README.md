@@ -17,7 +17,7 @@ You need Python 3.11 or later.
 python -m venv .venv
 source .venv/bin/activate        # Windows PowerShell: .venv\Scripts\Activate.ps1
 pip install -r requirements.txt
-cp .env.example .env             # then add your Deepgram and Gemini keys
+cp .env.example .env             # then add your Deepgram and Gemini keys, and Groq if you use it
 uvicorn server.main:app
 ```
 
@@ -41,7 +41,7 @@ Open <http://localhost:5173/?fake=1>. You can add these to the address:
 | `&audio=broken` | Send audio that cannot be played |
 | `&down=1` | Behave as if the server were offline |
 
-Typing one of these as a message forces that outcome: `!distress`, `!slow`,
+Typing one of these as a message forces that outcome: `!distress`, `!slow`, `!stall`,
 `!network`, `!ended`, `!endfail`, `!no_speech`, `!bad_audio`, `!provider_error`,
 `!session_paused`, `!session_ended`, `!session_not_found`.
 
@@ -65,6 +65,7 @@ flowchart LR
   Api <-->|"/api over HTTPS"| Server["FastAPI (server/)<br/>rules, distress check,<br/>sessions in memory"]
   Server <-->|"speech to text,<br/>text to speech"| Deepgram
   Server <-->|"tone, replies,<br/>feedback"| Gemini
+  Server <-.->|"backup if<br/>Gemini fails"| Groq
 ```
 
 - **One state machine** (`web/js/machine.js`) lists every allowed step. Anything
@@ -72,6 +73,12 @@ flowchart LR
   late replies.
 - **One place for the API** (`web/js/api.js`). The fake API replaces only the
   network call underneath, so both modes run the same code.
+- **Words before sound.** Replies and safety messages appear as text at once.
+  Audio follows, from the server or, if it sent none, from the browser's voice.
+- **Three outside services.** Deepgram turns speech into text and text into
+  speech. Gemini reads the student's tone and writes replies and feedback. Groq
+  is optional and does Gemini's job when Gemini fails. What students say is sent
+  to them, so no real personal details should be used.
 - **Provider keys stay on the server.** The browser never sees them.
 - **No build step** and no third-party code in the page.
 
@@ -81,7 +88,7 @@ Browsers allow the microphone only over HTTPS or on `localhost`, so a hosted cop
 needs HTTPS. Any container host that provides it will do.
 
 1. Create a web service from this repository, using the `Dockerfile`.
-2. Set `DEEPGRAM_API_KEY` and `GEMINI_API_KEY` as secrets in the host's settings,
+2. Set `DEEPGRAM_API_KEY`, `GEMINI_API_KEY` and, if used, `GROQ_API_KEY` as secrets in the host's settings,
    not in the repository or the image.
 3. Leave `PORT` to the host. The container listens on it, or on 8000 if unset.
 4. Set the number of instances to **exactly one**, with no autoscaling. Sessions
@@ -91,7 +98,7 @@ needs HTTPS. Any container host that provides it will do.
 7. Open the HTTPS address, allow the microphone and complete one session.
 
 There is no sign-in, so anyone with the address can use your provider credit. Set
-spending limits with both providers, and share the address with care.
+spending limits with every provider, and share the address with care.
 
 To try the container locally:
 

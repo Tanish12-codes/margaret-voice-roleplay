@@ -5,9 +5,10 @@
 ## Design choices
 
 - **Hold to talk.** The student controls when they are heard, and recording is blocked while Margaret speaks. This is simpler and more reliable than open-microphone turn taking.
-- **Rules decide, the model speaks.** Gemini labels the student's approach and words Margaret's lines. Ordinary code sets her trust and mood and decides whether she may agree.
+- **Rules decide, the model speaks.** Gemini, with Groq as backup, labels the student's approach and words Margaret's lines. Ordinary code sets her trust and mood and decides whether she may agree.
 - **A respectful "no" can be a good result.** Agreeing to the shower is never presented as the goal.
 - **Distress leaves the role-play completely.** A phrase check and the model both look for it, and the more worried one wins. The screen, wording and voice all change, and the student is pointed to their trainer. Rudeness alone should not trigger it.
+- **Safety text never waits long for sound.** In testing, the safety message first took 13.6 seconds to arrive. Its audio is now prepared when a session starts, and the server waits at most 1.5 seconds for it before sending the text alone. The browser then reads it aloud.
 - **Little is kept.** Sessions live in memory only. There are no accounts and no database.
 
 ## Evidence behind the design
@@ -24,7 +25,7 @@ These sources informed the design. None of them tested this prototype.
 - Distress detection can miss real distress or pause without need. It does not replace a trainer nearby.
 - Accents, quiet speech and noise may cause transcription errors, which then affect the reply and the feedback.
 - One scenario, in English. A server restart ends every session.
-- Speech goes to Deepgram and Gemini, so students must not share real personal details.
+- What students say goes to Deepgram, Gemini and, when used, Groq, so students must not share real personal details.
 
 ## Cost per session
 
