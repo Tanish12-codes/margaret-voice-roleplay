@@ -1,7 +1,9 @@
 """Play the same scenario patiently and forcefully, side by side.
 
-    python -m server.demo
+    python -m server.demo              both, at the same time
+    python -m server.demo patient      just one (or: forceful)
 
+A free Gemini key allows 15 requests a minute, which is one style at a time.
 Uses the real providers, or the stand-ins with MOCK=1. Prints how trust and
 willingness move, how long each turn takes, and what a session costs. The lines
 are fictional.
@@ -67,9 +69,11 @@ async def main() -> None:
     settings = Settings()
     providers = create_providers(settings)
     service = RolePlayService(providers, SessionStore(3600, settings.max_sessions))
+    scripts = {"patient": PATIENT, "forceful": FORCEFUL}
+    chosen = [name for name in scripts if name in sys.argv[1:]] or list(scripts)
     try:
         for result in await asyncio.gather(
-            play(service, "Patient", PATIENT), play(service, "Forceful", FORCEFUL)
+            *(play(service, name.capitalize(), scripts[name]) for name in chosen)
         ):
             print(result)
     finally:

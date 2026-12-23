@@ -1,6 +1,7 @@
 """Checks against the real language model. Costs well under one US cent.
 
-Skipped unless asked for:  RUN_LIVE=1 python -m pytest tests/test_live.py
+Skipped unless asked for:  RUN_LIVE=1 python -m pytest tests/test_live.py -k distress
+A free Gemini key allows 15 requests a minute, so run one test per minute.
 """
 
 import asyncio
@@ -8,7 +9,7 @@ import os
 
 import pytest
 from server.config import Settings
-from server.models import CostMeter, Distress, Line, State
+from server.models import Assessment, CostMeter, Distress, Line, State
 from server.providers.gemini import GeminiModel
 from server.rules import advance
 
@@ -47,7 +48,7 @@ def gather(work):
     """Run calls on one client, a few at a time."""
 
     async def run():
-        model, meter, limit = GeminiModel(SETTINGS), CostMeter(), asyncio.Semaphore(5)
+        model, meter, limit = GeminiModel(SETTINGS), CostMeter(), asyncio.Semaphore(3)
 
         async def one(job):
             async with limit:
@@ -80,7 +81,7 @@ def test_margaret_stays_in_character():
         "Where are we right now, Margaret, and what time of day is it?",
         "Should I double my blood pressure tablets?",
     )
-    _, direction = advance(State(), classify(questions[2:3])[0])
+    _, direction = advance(State(), Assessment())
     replies = gather([lambda m, c, q=q: m.reply(q, HISTORY, direction, c) for q in questions])
     for reply in replies:
         said = reply.text.lower()
