@@ -1,6 +1,7 @@
 """Checks against the real language model. Costs well under one US cent.
 
 Skipped unless asked for:  RUN_LIVE=1 python -m pytest tests/test_live.py -k distress
+To check Groq on its own, leave GEMINI_API_KEY empty and set GROQ_API_KEY.
 A free Gemini key allows 15 requests a minute, so run one test per minute.
 """
 
@@ -11,13 +12,14 @@ import re
 import pytest
 from server.config import Settings
 from server.models import Assessment, CostMeter, Distress, Line, State
-from server.providers.gemini import GeminiModel
+from server.providers import language_backends
+from server.providers.model import PromptedModel
 from server.rules import advance
 
 SETTINGS = Settings(mock=False)
 pytestmark = pytest.mark.skipif(
-    not os.environ.get("RUN_LIVE") or not SETTINGS.gemini_api_key.get_secret_value(),
-    reason="set RUN_LIVE=1 and GEMINI_API_KEY to run",
+    not os.environ.get("RUN_LIVE") or not language_backends(SETTINGS),
+    reason="set RUN_LIVE=1 and GEMINI_API_KEY or GROQ_API_KEY to run",
 )
 
 HISTORY = [
@@ -49,7 +51,11 @@ def gather(work):
     """Run calls on one client, a few at a time."""
 
     async def run():
-        model, meter, limit = GeminiModel(SETTINGS), CostMeter(), asyncio.Semaphore(3)
+        model, meter, limit = (
+            PromptedModel(language_backends(SETTINGS)),
+            CostMeter(),
+            asyncio.Semaphore(3),
+        )
 
         async def one(job):
             async with limit:

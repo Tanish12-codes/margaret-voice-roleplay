@@ -15,6 +15,10 @@ class Settings(BaseSettings):
     gemini_fallback_model: str = "gemini-3.1-flash-lite"
     gemini_thinking_level: str = "minimal"
 
+    groq_api_key: SecretStr = SecretStr("")
+    groq_model: str = "openai/gpt-oss-120b"
+    groq_reasoning_effort: str = "low"
+
     deepgram_api_key: SecretStr = SecretStr("")
     deepgram_stt_model: str = "nova-3"
     deepgram_language: str = "en-AU"
@@ -34,5 +38,9 @@ class Settings(BaseSettings):
     def missing_keys(self) -> list[str]:
         if self.mock:
             return []
-        keys = {"GEMINI_API_KEY": self.gemini_api_key, "DEEPGRAM_API_KEY": self.deepgram_api_key}
-        return [name for name, key in keys.items() if not key.get_secret_value()]
+        missing = []
+        if not (self.gemini_api_key.get_secret_value() or self.groq_api_key.get_secret_value()):
+            missing.append("GEMINI_API_KEY")
+        if not self.deepgram_api_key.get_secret_value():
+            missing.append("DEEPGRAM_API_KEY")
+        return missing

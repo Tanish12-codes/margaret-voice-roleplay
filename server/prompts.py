@@ -19,7 +19,12 @@ _WASHES = [Decision.LATER, Decision.BASIN_WASH, Decision.SHOWER]
 
 
 def _object(**properties: dict) -> dict:
-    return {"type": "object", "properties": properties, "required": list(properties)}
+    return {
+        "type": "object",
+        "properties": properties,
+        "required": list(properties),
+        "additionalProperties": False,
+    }
 
 
 def _one_of(options) -> dict:

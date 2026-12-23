@@ -25,10 +25,16 @@ from server.models import (
     Tone,
     Willingness,
 )
+from server.providers import language_backends
 from server.providers.deepgram import DeepgramSpeechToText, DeepgramTextToSpeech
-from server.providers.gemini import GeminiModel
+from server.providers.model import PromptedModel
 
-SETTINGS = Settings(_env_file=None, mock=False, gemini_api_key="g-key", deepgram_api_key="d-key")
+KEYS = {"gemini_api_key": "g-key", "groq_api_key": "", "deepgram_api_key": "d-key"}
+SETTINGS = Settings(_env_file=None, mock=False, **KEYS)
+WITH_GROQ = Settings(_env_file=None, mock=False, **KEYS | {"groq_api_key": "q-key"})
+ONLY_GROQ = Settings(
+    _env_file=None, mock=False, **KEYS | {"gemini_api_key": "", "groq_api_key": "q-key"}
+)
 CLASSIFIED = {
     "distress": "none", "tone": "patient",
     "signals": ["eases_cold", "not_a_signal"], "offers": ["shower", "refuses"],
@@ -38,7 +44,7 @@ CLASSIFIED = {
 @pytest.fixture(autouse=True)
 def no_pause(monkeypatch):
     monkeypatch.setattr("server.providers.http.RETRY_PAUSE_S", 0)
-    monkeypatch.setattr("server.providers.gemini.RETRY_PAUSE_S", 0)
+    monkeypatch.setattr("server.providers.model.RETRY_PAUSE_S", 0)
 
 
 class Fake:
@@ -71,8 +77,8 @@ def gemini_says(data, finish="STOP"):
     )  # fmt: skip
 
 
-def classify(fake, meter=None):
-    model = GeminiModel(SETTINGS, fake.transport())
+def classify(fake, meter=None, settings=SETTINGS):
+    model = PromptedModel(language_backends(settings, fake.transport()))
     return asyncio.run(model.classify("Hello", [], meter or CostMeter()))
 
 
@@ -136,6 +142,71 @@ def test_blocked_content_is_reported_as_blocked(response):
         classify(Fake(response))
 
 
+# Groq
+
+
+def groq_says(data):
+    return httpx.Response(
+        200,
+        json={
+            "choices": [
+                {
+                    "message": {"content": json.dumps(data), "reasoning": "hidden thoughts"},
+                    "finish_reason": "stop",
+                }
+            ],
+            "usage": {"prompt_tokens": 1000, "completion_tokens": 100},
+        },
+    )
+
+
+@pytest.mark.parametrize(
+    "first", [httpx.Response(429), httpx.Response(403), httpx.ReadTimeout("slow")]
+)
+def test_groq_takes_over_whatever_went_wrong_with_gemini(first):
+    fake, meter = Fake(first, groq_says(CLASSIFIED)), CostMeter()
+    assert classify(fake, meter, WITH_GROQ).offers == {Decision.SHOWER}
+    assert [r.url.host for r in fake.requests] == [
+        "generativelanguage.googleapis.com",
+        "api.groq.com",
+    ]
+    assert fake.requests[1].headers["authorization"] == "Bearer q-key"
+    assert meter.usd == pytest.approx((1000 * 0.33 + 100 * 0.71) / 1e6)
+
+
+def test_groq_is_not_used_while_gemini_works():
+    fake = Fake(gemini_says(CLASSIFIED))
+    classify(fake, settings=WITH_GROQ)
+    assert len(fake.requests) == 1
+
+
+def test_a_gemini_block_steps_out_rather_than_asking_someone_else():
+    fake = Fake(gemini_says("", finish="SAFETY"))
+    with pytest.raises(ContentBlocked):
+        classify(fake, settings=WITH_GROQ)
+
+
+def test_groq_works_alone_with_one_retry():
+    fake = Fake(httpx.Response(500), groq_says(CLASSIFIED))
+    assert classify(fake, settings=ONLY_GROQ).tone is Tone.PATIENT
+    assert ONLY_GROQ.missing_keys() == []
+
+
+def test_schemas_meet_strict_mode_rules():
+    def check(schema):
+        if schema["type"] == "object":
+            assert schema["additionalProperties"] is False
+            assert schema["required"] == list(schema["properties"])
+            for child in schema["properties"].values():
+                check(child)
+
+    for schema in (prompts.CLASSIFY_SCHEMA, prompts.REPLY_SCHEMA, prompts.FEEDBACK_SCHEMA):
+        check(schema)
+
+
+# The conversation
+
+
 def test_margaret_gets_the_whole_conversation_and_the_scene():
     history = [Line("Hello dear.", by_student=False)]
     for number in range(20):
@@ -145,7 +216,7 @@ def test_margaret_gets_the_whole_conversation_and_the_scene():
         ]
     history.append(Line("Where were we?", by_student=False))  # as after a resume
     fake = Fake(gemini_says({"text": "Hello.", "decision": "refuses"}))
-    model = GeminiModel(SETTINGS, fake.transport())
+    model = PromptedModel(language_backends(SETTINGS, fake.transport()))
     asyncio.run(model.reply("Latest words", history, Direction(State()), CostMeter()))
     sent = json.loads(fake.requests[0].content)
     everything = json.dumps(sent["contents"])
@@ -228,12 +299,16 @@ def test_speak_uses_different_voices():
 
 
 def test_missing_keys_give_a_clear_error_without_a_request():
-    bare = Settings(_env_file=None, mock=False, gemini_api_key="", deepgram_api_key="")
+    bare = Settings(
+        _env_file=None, mock=False, gemini_api_key="", groq_api_key="", deepgram_api_key=""
+    )
     fake = Fake()
     with pytest.raises(ProviderError, match="DEEPGRAM_API_KEY"):
         asyncio.run(DeepgramSpeechToText(bare, fake.transport()).transcribe(b"x", "", CostMeter()))
     with pytest.raises(ProviderError, match="GEMINI_API_KEY"):
-        asyncio.run(GeminiModel(bare, fake.transport()).classify("Hi", [], CostMeter()))
+        asyncio.run(
+            PromptedModel(language_backends(bare, fake.transport())).classify("Hi", [], CostMeter())
+        )
     assert fake.requests == []
 
 
@@ -241,10 +316,10 @@ def test_missing_keys_give_a_clear_error_without_a_request():
 
 
 def test_gemini_price_rise_applies_from_january():
-    before = pricing.gemini("gemini-3.8-flash", 1_000_000, 0, date(2026, 12, 31))
-    after = pricing.gemini("gemini-3.8-flash", 1_000_000, 0, date(2027, 1, 1))
+    before = pricing.model("gemini-3.8-flash", 1_000_000, 0, date(2026, 12, 31))
+    after = pricing.model("gemini-3.8-flash", 1_000_000, 0, date(2027, 1, 1))
     assert (before, after) == (0.75, 1.50)
 
 
 def test_unknown_model_is_never_priced_as_free():
-    assert pricing.gemini("something-new", 1_000_000, 0) == 1.50
+    assert pricing.model("something-new", 1_000_000, 0) == 1.50

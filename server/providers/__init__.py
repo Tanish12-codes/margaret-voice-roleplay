@@ -57,8 +57,29 @@ def create_providers(settings: Settings) -> Providers:
 
         return Providers(mock.MockSpeechToText(), mock.MockModel(), mock.MockTextToSpeech())
     from server.providers.deepgram import DeepgramSpeechToText, DeepgramTextToSpeech
-    from server.providers.gemini import GeminiModel
+    from server.providers.model import PromptedModel
 
     return Providers(
-        DeepgramSpeechToText(settings), GeminiModel(settings), DeepgramTextToSpeech(settings)
+        DeepgramSpeechToText(settings),
+        PromptedModel(language_backends(settings)),
+        DeepgramTextToSpeech(settings),
     )
+
+
+def language_backends(settings: Settings, transport=None) -> list:
+    """Who to ask first, and who gets the one retry.
+
+    A different company is the best second try, as outages and rate limits are
+    not shared. Without one, a different model is the next best thing.
+    """
+    from server.providers.gemini import GeminiBackend
+    from server.providers.groq import GroqBackend
+
+    backends = []
+    if settings.gemini_api_key.get_secret_value():
+        backends.append(GeminiBackend(settings, settings.gemini_model, transport))
+    if settings.groq_api_key.get_secret_value():
+        backends.append(GroqBackend(settings, transport))
+    elif backends:
+        backends.append(GeminiBackend(settings, settings.gemini_fallback_model, transport))
+    return backends
