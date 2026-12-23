@@ -360,6 +360,7 @@ export function createView() {
     });
     $("insight-toggle").addEventListener("change", (event) => {
       document.body.dataset.insight = String(event.target.checked);
+      $("transcript").scrollTop = $("transcript").scrollHeight; // The panel changed its height.
     });
     addEventListener("pagehide", () => actions.dispose());
     bindTalk();
