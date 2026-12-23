@@ -2,8 +2,9 @@
 // URLs, request encoding or error bodies. The transport is injected, so the
 // fake API runs through exactly the same code as the real one.
 
-const TURN_TIMEOUT_MS = 45_000;
-const DEFAULT_TIMEOUT_MS = 30_000;
+// Longer than the server's own worst case, where every provider call is retried.
+const TURN_TIMEOUT_MS = 75_000;
+const DEFAULT_TIMEOUT_MS = 40_000;
 
 const CONTRACT_CODES = new Set([
   "no_speech",

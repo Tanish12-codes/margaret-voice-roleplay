@@ -320,6 +320,7 @@ h1:focus {
 
 .dock {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.8rem;
   padding: 0.9rem var(--gap);
   background: var(--wall);
@@ -329,6 +330,10 @@ h1:focus {
   display: flex;
   align-items: center;
   gap: 1.1rem;
+}
+
+.talk-words {
+  min-width: 0;
 }
 
 .talk-label {
@@ -621,6 +626,58 @@ h1:focus {
   .transcript {
     flex: 1;
     overflow-y: auto;
+  }
+}
+
+@media (max-width: 899px) {
+  .bar {
+    display: grid;
+    grid-template-columns: 1fr auto;
+  }
+
+  .bar .button {
+    grid-area: 1 / 2;
+    min-height: 2.75rem;
+    padding: 0.35rem 0.9rem;
+  }
+
+  .switch {
+    grid-column: 1 / -1;
+  }
+
+  .scene {
+    height: 23vh;
+    min-height: 150px;
+  }
+
+  /* Make room for a message, so it never covers what Margaret said. */
+  .stage:has(#notice:not([hidden])) .scene {
+    height: 6.5rem;
+    min-height: 0;
+  }
+
+  .wide-only {
+    display: none;
+  }
+
+  .caption {
+    padding-block: 0.7rem;
+    font-size: 1.2rem;
+  }
+}
+
+/* On a phone the talk button stays in reach while the transcript scrolls. */
+@media (max-width: 899px) and (min-height: 700px) {
+  .dock {
+    position: sticky;
+    bottom: 0;
+    z-index: 1;
+    padding-bottom: calc(0.9rem + env(safe-area-inset-bottom));
+  }
+
+  .talk {
+    width: 5.6rem;
+    height: 5.6rem;
   }
 }
 
