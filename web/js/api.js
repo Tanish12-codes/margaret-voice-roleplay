@@ -1,0 +1,176 @@
+// HTTP client for the role-play API. This is the only file that knows about
+// URLs, request encoding or error bodies. The transport is injected, so the
+// fake API runs through exactly the same code as the real one.
+
+const TURN_TIMEOUT_MS = 45_000;
+const DEFAULT_TIMEOUT_MS = 30_000;
+
+const CONTRACT_CODES = new Set([
+  "no_speech",
+  "session_not_found",
+  "session_paused",
+  "session_ended",
+  "bad_audio",
+  "provider_error",
+]);
+
+const MOODS = ["calm", "wary", "upset", "warm"];
+const TONES = ["patient", "neutral", "rushed", "forceful"];
+const STATUSES = ["active", "paused_distress", "ended"];
+const TIMINGS = ["stt", "classify", "reply", "tts", "total"];
+
+/**
+ * code is one of the contract codes, or one raised on this side:
+ * "network", "timeout", "aborted" or "unexpected".
+ */
+export class ApiError extends Error {
+  constructor(code, message, status = 0) {
+    super(message || code);
+    this.name = "ApiError";
+    this.code = code;
+    this.status = status;
+  }
+}
+
+const oneOf = (allowed, value, fallback) =>
+  allowed.includes(value) ? value : fallback;
+
+const number = (value) => (Number.isFinite(value) ? value : 0);
+
+const textOrNull = (value) =>
+  typeof value === "string" && value.trim() ? value : null;
+
+export function parseReply(body) {
+  if (typeof body?.session_id !== "string" || typeof body.reply_text !== "string") {
+    throw new ApiError("unexpected", "The reply was missing required fields");
+  }
+  const status = oneOf(STATUSES, body.status, "active");
+  return {
+    sessionId: body.session_id,
+    studentText: textOrNull(body.student_text),
+    text: body.reply_text,
+    // A pause always comes from the system, whatever the speaker field says.
+    speaker:
+      status === "paused_distress" ? "system" : oneOf(["margaret", "system"], body.speaker, "system"),
+    audioB64: textOrNull(body.audio_b64),
+    audioMime: textOrNull(body.audio_mime),
+    state: {
+      trust: Math.min(100, Math.max(0, number(body.state?.trust))),
+      mood: oneOf(MOODS, body.state?.mood, "calm"),
+      tone: oneOf(TONES, body.state?.tone, "neutral"),
+    },
+    status,
+    timings: Object.fromEntries(TIMINGS.map((k) => [k, number(body.timings_ms?.[k])])),
+    cost: number(body.cost_usd),
+  };
+}
+
+export function parseFeedback(body) {
+  const area = (value) => {
+    if (!value) throw new ApiError("unexpected", "The feedback was incomplete");
+    return {
+      strength: String(value.strength ?? ""),
+      improvement: String(value.improvement ?? ""),
+      quote: textOrNull(value.quote),
+    };
+  };
+  return {
+    feedback: {
+      communication: area(body?.feedback?.communication),
+      consent: area(body?.feedback?.consent),
+      dignity: area(body?.feedback?.dignity),
+    },
+    cost: number(body.cost_usd),
+  };
+}
+
+function extensionFor(mime) {
+  if (mime.includes("mp4")) return "m4a";
+  if (mime.includes("ogg")) return "ogg";
+  if (mime.includes("wav")) return "wav";
+  return "webm";
+}
+
+export function createApi({ transport = (...args) => fetch(...args) } = {}) {
+  async function request(path, { signal, timeout = DEFAULT_TIMEOUT_MS, ...init } = {}) {
+    const controller = new AbortController();
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, timeout);
+    const cancel = () => controller.abort();
+    if (signal?.aborted) cancel();
+    signal?.addEventListener("abort", cancel);
+
+    try {
+      const response = await transport(path, { ...init, signal: controller.signal });
+      // The body is read inside the timeout too: headers can arrive promptly
+      // and the audio still stall.
+      const raw = await response.text();
+      let body = null;
+      try {
+        body = JSON.parse(raw);
+      } catch {
+        // Handled below: a proxy error page, for example, is not JSON.
+      }
+      if (!response.ok) {
+        const code = body?.error?.code;
+        throw new ApiError(
+          CONTRACT_CODES.has(code) ? code : "unexpected",
+          body?.error?.message,
+          response.status,
+        );
+      }
+      if (body === null) {
+        throw new ApiError("unexpected", "The response was not JSON", response.status);
+      }
+      return body;
+    } catch (error) {
+      if (error instanceof ApiError) throw error;
+      if (timedOut) throw new ApiError("timeout");
+      if (signal?.aborted) throw new ApiError("aborted");
+      throw new ApiError("network", error?.message);
+    } finally {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", cancel);
+    }
+  }
+
+  const postJson = (path, payload, signal) =>
+    request(path, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+      signal,
+    });
+
+  return {
+    health: () => request("/api/health", { timeout: 8_000 }),
+
+    createSession: async (signal) =>
+      parseReply(await request("/api/session", { method: "POST", signal })),
+
+    /** Pass either { text } or { audio: Blob }. */
+    async turn(sessionId, { text, audio }, signal) {
+      const form = new FormData();
+      form.append("session_id", sessionId);
+      if (audio) form.append("audio", audio, `turn.${extensionFor(audio.type)}`);
+      else form.append("text", text);
+      return parseReply(
+        await request("/api/turn", {
+          method: "POST",
+          body: form,
+          signal,
+          timeout: TURN_TIMEOUT_MS,
+        }),
+      );
+    },
+
+    resume: async (sessionId, signal) =>
+      parseReply(await postJson("/api/resume", { session_id: sessionId }, signal)),
+
+    end: async (sessionId, signal) =>
+      parseFeedback(await postJson("/api/end", { session_id: sessionId }, signal)),
+  };
+}
