@@ -186,8 +186,9 @@ def test_a_gemini_block_steps_out_rather_than_asking_someone_else():
         classify(fake, settings=WITH_GROQ)
 
 
-def test_groq_works_alone_with_one_retry():
-    fake = Fake(httpx.Response(500), groq_says(CLASSIFIED))
+@pytest.mark.parametrize("status", [500, 400])  # 400 is how it reports invalid JSON
+def test_groq_works_alone_with_one_retry(status):
+    fake = Fake(httpx.Response(status), groq_says(CLASSIFIED))
     assert classify(fake, settings=ONLY_GROQ).tone is Tone.PATIENT
     assert ONLY_GROQ.missing_keys() == []
 

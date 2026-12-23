@@ -8,7 +8,7 @@ import httpx
 from server import pricing
 from server.config import Settings
 from server.models import CostMeter
-from server.providers.http import Temporary, client, post
+from server.providers.http import Rejected, Temporary, client, post
 from server.providers.model import Prompt
 
 URL = "https://api.groq.com/openai/v1/chat/completions"
@@ -45,9 +45,15 @@ class GroqBackend:
                 "json_schema": {"name": "answer", "strict": True, "schema": prompt.schema},
             },
         }
-        response = await post(
-            self._http, "groq", URL, json=body, headers={"Authorization": f"Bearer {self._key}"}
-        )
+        headers = {"Authorization": f"Bearer {self._key}"}
+        try:
+            response = await post(self._http, "groq", URL, json=body, headers=headers)
+        except Rejected as error:
+            # Groq answers 400 when the model wrote invalid JSON, even in strict
+            # mode. That varies from run to run, so it is worth another try.
+            if error.provider_status == 400:
+                raise Temporary() from None
+            raise
         try:
             data = response.json()
             usage = data["usage"]
