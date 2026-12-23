@@ -6,7 +6,9 @@ import { createMachine } from "./machine.js";
 import { MicError } from "./recorder.js";
 import { LOST, NOTICES, TRAINER_FALLBACK, micError, turnError } from "./copy.js";
 
-const SLOW_AFTER_MS = 6_000;
+// Replies normally take 4 to 9 seconds, so nothing is said about it before then.
+const SLOW_AFTER_MS = 10_000;
+const RETRY_AFTER_MS = 20_000;
 const MAX_TEXT = 1_000;
 const RETRYABLE = new Set(["provider_error", "network", "timeout", "unexpected"]);
 
@@ -76,8 +78,10 @@ export function createConversation({ api, recorder, player, onChange }) {
     if (!task.isStale() && reply.status === "ended") finish();
   }
 
+  /** Shows the safety message first. Sound comes second, and only if it can. */
   function pause(text, reply, shared = {}) {
     machine.send("pause");
+    player.stop();
     recorder.release();
     patch({
       ...shared,
@@ -128,22 +132,32 @@ export function createConversation({ api, recorder, player, onChange }) {
     }
   }
 
-  async function submit(payload) {
-    if (!machine.send("send")) return false;
+  /** event is "retry" to replace a request that is still waiting. */
+  async function submit(payload, event = "send") {
+    if (!machine.send(event)) return;
     const task = newRun();
     const entries = settledEntries();
     if (payload.text) entries.push(entry("student", payload.text, true));
     patch({ entries, notice: null, level: 0, slow: false, draft: null });
-    const slowTimer = setTimeout(() => !task.isStale() && patch({ slow: true }), SLOW_AFTER_MS);
+    const retry = { label: "Try again", run: () => submit(payload, "retry") };
+    const timers = [
+      setTimeout(() => patch({ slow: true }), SLOW_AFTER_MS),
+      setTimeout(
+        () => patch({ notice: { text: NOTICES.slowReply, action: retry } }),
+        RETRY_AFTER_MS,
+      ),
+    ];
+    // Also cleared if the session is ended or the request replaced meanwhile.
+    const clearTimers = () => timers.forEach(clearTimeout);
+    task.signal.addEventListener("abort", clearTimers);
     try {
       const reply = await api.turn(model.sessionId, payload, task.signal);
-      clearTimeout(slowTimer);
+      clearTimers();
       if (!task.isStale()) await accept(reply, task);
     } catch (error) {
-      clearTimeout(slowTimer);
+      clearTimers();
       if (!task.isStale()) turnFailed(error, payload);
     }
-    return true;
   }
 
   function turnFailed(error, payload) {

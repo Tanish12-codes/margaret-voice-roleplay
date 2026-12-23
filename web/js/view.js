@@ -69,7 +69,7 @@ function talkCopy(model) {
   if (model.phase === "thinking") {
     return [
       "Margaret is thinking",
-      model.slow ? "Still waiting. This reply is taking longer than usual." : "Give her a moment.",
+      model.slow ? "She is taking a little longer this time." : "Give her a moment.",
     ];
   }
   if (model.phase === "speaking") {

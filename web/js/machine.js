@@ -16,6 +16,7 @@ export const TRANSITIONS = Object.freeze({
   },
   listening: { send: "thinking", cancel: "ready", finish: "ending" },
   thinking: {
+    retry: "thinking",
     speak: "speaking",
     pause: "paused",
     fail: "ready",

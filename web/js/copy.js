@@ -29,13 +29,14 @@ export const NOTICES = {
   micLost: "The microphone was disconnected. Nothing was sent.",
   soundBlocked: "Your browser is holding back the sound.",
   noVoice: "No voice is available in this browser. Please read Margaret’s words instead.",
+  slowReply: "This reply is taking a long time. You can keep waiting, or send it again.",
   startFailed: "The session could not start. Check your connection, then try again.",
   serverDown: "The practice server is not answering at the moment. You may not be able to start yet.",
   resumeFailed: "The role-play could not resume. Try again, or end the session.",
 };
 
 export const TRAINER_FALLBACK =
-  "The role-play has been paused. If anything here has upset you, please stop and talk to your trainer.";
+  "The role-play has been paused. If anything here has upset you, please stop and talk to your trainer. If you or anyone else is in immediate danger, call emergency services on triple zero, 000, now.";
 
 export const LOST = {
   session_not_found: {

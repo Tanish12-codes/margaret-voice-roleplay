@@ -28,6 +28,13 @@ test("the student cannot record or send while Margaret speaks or thinks", () => 
   }
 });
 
+test("only an explicit retry can replace a turn that is waiting", () => {
+  const thinking = at("begin", "speak", "spoken", "send");
+  assert.ok(thinking.send("retry"));
+  assert.equal(thinking.phase, "thinking");
+  assert.equal(at("begin", "speak", "spoken").send("retry"), false);
+});
+
 test("while paused, the only ways out are resuming and ending", () => {
   assert.deepEqual(Object.keys(TRANSITIONS.paused).sort(), ["finish", "resume"]);
 });

@@ -10,8 +10,9 @@
 //   audio=broken      send audio that cannot be decoded
 //   down=1            every request fails, as if the server were offline
 // Typed messages that force one outcome:
-//   !distress !ended !slow !network !no_speech !bad_audio !provider_error
+//   !distress !ended !slow !stall !network !no_speech !bad_audio !provider_error
 //   !session_paused !session_ended !session_not_found
+//   !stall    never answers the first time, and answers when sent again
 //   !endfail  makes the next request for feedback fail
 
 const STATUS_FOR = {
@@ -212,6 +213,10 @@ export function createFakeTransport(params = new URLSearchParams()) {
 
     if (text === "!network") throw new TypeError("Fake network failure");
     if (text === "!slow") await wait(9_000, signal);
+    if (text === "!stall" && !session.stalled) {
+      session.stalled = true;
+      await wait(600_000, signal);
+    }
     if (text === "!endfail") endShouldFail = true;
     const code = text.slice(1);
     if (text.startsWith("!") && Object.hasOwn(STATUS_FOR, code)) {
