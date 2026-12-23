@@ -1,0 +1,8 @@
+# Allow only what the image needs, so a stray .env can never be copied in.
+*
+!requirements.txt
+!server/
+!web/
+web/tests/
+**/__pycache__/
+**/.env*

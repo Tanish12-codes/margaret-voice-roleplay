@@ -1,0 +1,117 @@
+# Margaret voice role-play
+
+A care student practises a sensitive conversation, by voice, with Margaret: a
+fictional 82-year-old resident with mild memory loss who does not want a shower.
+Her trust and mood respond to how the student speaks to her. The session ends
+with feedback on communication, consent and dignity.
+
+Margaret is fictional and AI-voiced. This is a prototype. It is not clinically
+validated and has not been reviewed by aged care trainers. See the
+[design note](docs/note.md).
+
+## Run it
+
+You need Python 3.11 or later.
+
+```sh
+python -m venv .venv
+source .venv/bin/activate        # Windows PowerShell: .venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+cp .env.example .env             # then add your Deepgram and Gemini keys, and Groq if you use it
+uvicorn server.main:app
+```
+
+Open <http://localhost:8000>. To run without keys, network calls or cost, set
+`MOCK=1` in `.env`. Never commit `.env`.
+
+### The page on its own
+
+The page has a scripted fake API, so it can be developed without the server:
+
+```sh
+python -m http.server 5173 --directory web
+```
+
+Open <http://localhost:5173/?fake=1>. You can add these to the address:
+
+| Option | Effect |
+| --- | --- |
+| `&delay=8000` | Wait this many milliseconds before each reply |
+| `&audio=tone` | Send a short hum as `audio_b64`, instead of using browser speech |
+| `&audio=broken` | Send audio that cannot be played |
+| `&down=1` | Behave as if the server were offline |
+
+Typing one of these as a message forces that outcome: `!distress`, `!slow`, `!stall`,
+`!network`, `!ended`, `!endfail`, `!no_speech`, `!bad_audio`, `!provider_error`,
+`!session_paused`, `!session_ended`, `!session_not_found`.
+
+### Tests
+
+```sh
+MOCK=1 python -m pytest              # server
+node --test "web/tests/*.test.mjs"   # page logic, Node 22 or later
+```
+
+## How it fits together
+
+```mermaid
+flowchart LR
+  subgraph Browser["Browser (web/)"]
+    View["view.js<br/>page and input"] <--> Conv["conversation.js<br/>state machine"]
+    Conv --> Rec["recorder.js"]
+    Conv --> Play["player.js"]
+    Conv <--> Api["api.js"]
+  end
+  Api <-->|"/api over HTTPS"| Server["FastAPI (server/)<br/>rules, distress check,<br/>sessions in memory"]
+  Server <-->|"speech to text,<br/>text to speech"| Deepgram
+  Server <-->|"tone, replies,<br/>feedback"| Gemini
+  Server <-.->|"backup if<br/>Gemini fails"| Groq
+```
+
+- **One state machine** (`web/js/machine.js`) lists every allowed step. Anything
+  else is refused, which is what stops double clicks, talking over Margaret and
+  late replies.
+- **One place for the API** (`web/js/api.js`). The fake API replaces only the
+  network call underneath, so both modes run the same code.
+- **Words before sound.** Replies and safety messages appear as text at once.
+  Audio follows, from the server or, if it sent none, from the browser's voice.
+- **Three outside services.** Deepgram turns speech into text and text into
+  speech. Gemini reads the student's tone and writes replies and feedback. Groq
+  is optional and does Gemini's job when Gemini fails. What students say is sent
+  to them, so no real personal details should be used.
+- **Provider keys stay on the server.** The browser never sees them.
+- **No build step** and no third-party code in the page.
+
+## Host it
+
+Browsers allow the microphone only over HTTPS or on `localhost`, so a hosted copy
+needs HTTPS. Any container host that provides it will do.
+
+1. Create a web service from this repository, using the `Dockerfile`.
+2. Set `DEEPGRAM_API_KEY`, `GEMINI_API_KEY` and, if used, `GROQ_API_KEY` as secrets in the host's settings,
+   not in the repository or the image.
+3. Leave `PORT` to the host. The container listens on it, or on 8000 if unset.
+4. Set the number of instances to **exactly one**, with no autoscaling. Sessions
+   are in memory, so a second instance would not recognise them.
+5. Set the health check path to `/api/health`.
+6. Allow requests of at least 75 seconds, for slow provider replies.
+7. Open the HTTPS address, allow the microphone and complete one session.
+
+There is no sign-in, so anyone with the address can use your provider credit. Set
+spending limits with every provider, and share the address with care.
+
+To try the container locally:
+
+```sh
+docker build -t margaret .
+docker run --rm -p 8000:8000 --env-file .env margaret
+```
+
+## Limitations
+
+- Sessions are lost when the server restarts or the page is reloaded.
+- One server process only, which suits a demo and not a whole class.
+- Distress detection can be wrong either way. Keep a trainer within reach.
+- Without server audio, the voice depends on what the browser has installed.
+- Transcription may struggle with strong accents, quiet speech or noise.
+- One scenario, in English.

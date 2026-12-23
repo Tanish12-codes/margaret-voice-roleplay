@@ -1,0 +1,56 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  web:
+    name: Web unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: node --test "web/tests/*.test.mjs"
+
+  # This job and the next need the server code, so they fail on a branch that
+  # does not have it yet.
+  server:
+    name: Server tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      MOCK: "1"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+      - run: pip install -r requirements.txt
+      - run: python -m pytest
+
+  image:
+    name: Container starts
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker build -t margaret .
+      - name: Start on a port chosen by the host
+        run: docker run -d --name margaret -e MOCK=1 -e PORT=9000 -p 9000:9000 margaret
+      - name: Check the API and the page
+        run: |
+          curl --fail --silent --retry 20 --retry-delay 1 --retry-all-errors http://localhost:9000/api/health
+          curl --fail --silent http://localhost:9000/ | grep -q "Margaret"
+      - if: failure()
+        run: docker logs margaret
