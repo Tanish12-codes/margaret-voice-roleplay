@@ -27,7 +27,6 @@ node_modules/
 *.log
 .idea/
 .vscode/
-.claude/
 
 # Operating system files
 .DS_Store
