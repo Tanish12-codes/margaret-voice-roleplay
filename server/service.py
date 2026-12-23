@@ -1,8 +1,9 @@
 """Runs a session: one method per API action.
 
 Each turn is transcribe -> check distress -> update trust -> reply -> speak.
-Nothing is written to the session until a reply exists, so a turn that fails
-partway can simply be tried again.
+A turn is written to the session only once it is completely finished, so one that
+fails or is abandoned partway can simply be sent again. The exception is a pause for
+distress, which takes hold at once.
 """
 
 import asyncio
@@ -26,6 +27,7 @@ from server.models import (
     ReplyDraft,
     Speaker,
     Speech,
+    State,
     Status,
     Timings,
 )
@@ -104,11 +106,17 @@ class RolePlayService:
                     assessment = await self._assess(session, text)
                 if assessment.distress is not Distress.NONE:
                     reply, speaker = self._pause(session, assessment.distress)
-                    fixed = True
+                    speech = await self._speak(session, reply, speaker, timings, fixed=True)
                 else:
-                    reply = await self._reply(session, text, assessment, timings)
-                    speaker, fixed = Speaker.MARGARET, False
-                speech = await self._speak(session, reply, speaker, timings, fixed=fixed)
+                    reply, state = await self._reply(session, text, assessment, timings)
+                    speaker = Speaker.MARGARET
+                    speech = await self._speak(session, reply, speaker, timings, fixed=False)
+                    # Nothing below here waits, so these always change together.
+                    session.state = state
+                    session.lines += [
+                        Line(text, by_student=True, assessment=assessment),
+                        Line(reply, by_student=False),
+                    ]
             return self._finish("turn", Outcome(session, reply, speaker, speech, timings, text))
 
     async def resume(self, session_id: str) -> Outcome:
@@ -176,7 +184,7 @@ class RolePlayService:
 
     async def _reply(
         self, session: Session, text: str, assessment: Assessment, timings: Timings
-    ) -> str:
+    ) -> tuple[str, State]:
         state, direction = rules.advance(session.state, assessment)
         turn = len(session.lines)
         with _timed(timings, "reply"):
@@ -187,12 +195,7 @@ class RolePlayService:
             except ContentBlocked:
                 draft = ReplyDraft("", Decision.REFUSES)
         approved = margaret.approve(draft, direction, turn)
-        session.state = rules.record_decision(state, approved.decision)
-        session.lines += [
-            Line(text, by_student=True, assessment=assessment),
-            Line(approved.text, by_student=False),
-        ]
-        return approved.text
+        return approved.text, rules.record_decision(state, approved.decision)
 
     async def _feedback(self, session: Session) -> Feedback:
         if feedback.is_too_short(session.lines):

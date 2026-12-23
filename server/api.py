@@ -1,14 +1,17 @@
 """HTTP routes. Translation only: the behaviour lives in the service."""
 
+import asyncio
+from collections.abc import Coroutine
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
 
-from server.errors import BadAudio, NoSpeech
+from server.errors import ApiError, BadAudio, NoSpeech
 from server.schemas import Ended, FeedbackOut, Health, Reply, SessionRequest
-from server.service import RolePlayService
+from server.service import Outcome, RolePlayService
 
 MAX_TEXT_CHARS = 4000
+DISCONNECT_CHECK_S = 0.25
 
 router = APIRouter(prefix="/api")
 
@@ -30,8 +33,23 @@ async def start(service: Service) -> Reply:
     return Reply.of(await service.start())
 
 
+async def _while_connected(request: Request, work: Coroutine[None, None, Outcome]) -> Outcome:
+    """Stop work whose caller has gone. The page lets a student resend a slow turn,
+    and the first copy must not carry on and be counted as well."""
+    task = asyncio.create_task(work)
+    try:
+        while not task.done():
+            await asyncio.wait({task}, timeout=DISCONNECT_CHECK_S)
+            if not task.done() and await request.is_disconnected():
+                raise ApiError("The request was abandoned.", status=499)
+        return task.result()
+    finally:
+        task.cancel()
+
+
 @router.post("/turn")
 async def turn(
+    request: Request,
     service: Service,
     session_id: Annotated[str, Form()],
     audio: Annotated[UploadFile | None, File()] = None,
@@ -42,10 +60,11 @@ async def turn(
     if audio is None:
         if not text.strip():
             raise NoSpeech()
-        return Reply.of(await service.turn(session_id, text=text))
+        return Reply.of(await _while_connected(request, service.turn(session_id, text=text)))
     recording = await audio.read()
     mime = audio.content_type or "application/octet-stream"
-    return Reply.of(await service.turn(session_id, audio=recording, mime=mime))
+    work = service.turn(session_id, audio=recording, mime=mime)
+    return Reply.of(await _while_connected(request, work))
 
 
 @router.post("/resume")
