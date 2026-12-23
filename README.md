@@ -21,8 +21,25 @@ cp .env.example .env             # then add your Deepgram and Gemini keys, and G
 uvicorn server.main:app
 ```
 
-Open <http://localhost:8000>. To run without keys, network calls or cost, set
-`MOCK=1` in `.env`. Never commit `.env`.
+Open <http://localhost:8000>.
+
+For faster replies, set `GROQ_API_KEY` and `FIRST_MODEL_PROVIDER=groq`. Groq then
+answers first and Gemini becomes the backup. Groq's free tier allows only 100
+requests a day, or about 50 turns.
+
+To run without keys, network calls or cost, set `MOCK=1` in `.env`. Never commit
+`.env`.
+
+### Compare a patient and a forceful student
+
+This plays the same scenario both ways in the terminal, and prints how Margaret's
+trust changes, the time each turn takes and the cost. It uses the real providers
+unless `MOCK=1` is set.
+
+```sh
+python -m server.demo patient
+python -m server.demo forceful
+```
 
 ### The page on its own
 
@@ -77,7 +94,7 @@ flowchart LR
   Audio follows, from the server or, if it sent none, from the browser's voice.
 - **Three outside services.** Deepgram turns speech into text and text into
   speech. Gemini reads the student's tone and writes replies and feedback. Groq
-  is optional and does Gemini's job when Gemini fails. What students say is sent
+  is optional and by default does Gemini's job only when Gemini fails. What students say is sent
   to them, so no real personal details should be used.
 - **Provider keys stay on the server.** The browser never sees them.
 - **No build step** and no third-party code in the page.
@@ -88,8 +105,8 @@ Browsers allow the microphone only over HTTPS or on `localhost`, so a hosted cop
 needs HTTPS. Any container host that provides it will do.
 
 1. Create a web service from this repository, using the `Dockerfile`.
-2. Set `DEEPGRAM_API_KEY`, `GEMINI_API_KEY` and, if used, `GROQ_API_KEY` as secrets in the host's settings,
-   not in the repository or the image.
+2. Set `DEEPGRAM_API_KEY`, `GEMINI_API_KEY` and, if used, `GROQ_API_KEY` as
+   secrets in the host's settings, not in the repository or the image.
 3. Leave `PORT` to the host. The container listens on it, or on 8000 if unset.
 4. Set the number of instances to **exactly one**, with no autoscaling. Sessions
    are in memory, so a second instance would not recognise them.
