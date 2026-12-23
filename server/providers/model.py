@@ -104,10 +104,13 @@ class PromptedModel:
         try:
             return await _attempt(first, prompt, parse, meter)
         except ProviderError as error:
-            # The same company will refuse the same request twice. Another may not.
-            if first.name == second.name and not isinstance(error, Temporary):
-                raise
-        await asyncio.sleep(RETRY_PAUSE_S)
+            # The same company will refuse the same request twice. Another may
+            # not, and there is no need to wait before asking it. Each prompt
+            # carries the whole conversation, so nothing is lost by switching.
+            if first.name == second.name:
+                if not isinstance(error, Temporary):
+                    raise
+                await asyncio.sleep(RETRY_PAUSE_S)
         return await _attempt(second, prompt, parse, meter)
 
 

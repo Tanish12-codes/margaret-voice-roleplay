@@ -149,8 +149,8 @@ class RolePlayService:
     async def _assess(self, session: Session, text: str) -> Assessment:
         """Classify the turn, with the more worried distress check winning.
 
-        If the classifier is down this raises, so Margaret never replies to
-        something that was not checked. Clear phrases are caught before that.
+        If the classifier is down and the phrases raise no doubt, this raises, so
+        Margaret never replies to something that was not checked.
         """
         phrases = distress.screen(text)
         if distress.is_certain(phrases):
@@ -160,6 +160,11 @@ class RolePlayService:
         except ContentBlocked:
             # Too sensitive for the model to read means unsure, so ask.
             return Assessment(distress=Distress.POSSIBLE)
+        except ApiError:
+            # No model to ask. If the phrases raised any doubt, step out anyway.
+            if phrases is Distress.NONE:
+                raise
+            return Assessment(distress=phrases)
         worst = distress.most_serious(phrases, result.distress)
         return replace(result, distress=worst)
 

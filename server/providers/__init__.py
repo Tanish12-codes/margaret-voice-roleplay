@@ -57,12 +57,14 @@ def create_providers(settings: Settings) -> Providers:
 
         return Providers(mock.MockSpeechToText(), mock.MockModel(), mock.MockTextToSpeech())
     from server.providers.deepgram import DeepgramSpeechToText, DeepgramTextToSpeech
+    from server.providers.http import client
     from server.providers.model import PromptedModel
 
+    speech = client(settings.speech_timeout_s)
     return Providers(
-        DeepgramSpeechToText(settings),
+        DeepgramSpeechToText(settings, speech),
         PromptedModel(language_backends(settings)),
-        DeepgramTextToSpeech(settings),
+        DeepgramTextToSpeech(settings, speech),
     )
 
 

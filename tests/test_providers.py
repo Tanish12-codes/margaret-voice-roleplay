@@ -25,8 +25,9 @@ from server.models import (
     Tone,
     Willingness,
 )
-from server.providers import language_backends
+from server.providers import create_providers, language_backends
 from server.providers.deepgram import DeepgramSpeechToText, DeepgramTextToSpeech
+from server.providers.http import client
 from server.providers.model import PromptedModel
 
 KEYS = {"gemini_api_key": "g-key", "groq_api_key": "", "deepgram_api_key": "d-key"}
@@ -262,7 +263,7 @@ def heard(text, seconds=6.0):
 
 
 def transcribe(fake, meter=None, audio=b"sound"):
-    stt = DeepgramSpeechToText(SETTINGS, fake.transport())
+    stt = DeepgramSpeechToText(SETTINGS, client(1, fake.transport()))
     return asyncio.run(stt.transcribe(audio, "audio/webm;codecs=opus", meter or CostMeter()))
 
 
@@ -290,7 +291,7 @@ def test_transcribe_failures():
 
 def test_speak_uses_different_voices():
     fake, meter = Fake(*[httpx.Response(200, content=b"mp3")] * 2), CostMeter()
-    tts = DeepgramTextToSpeech(SETTINGS, fake.transport())
+    tts = DeepgramTextToSpeech(SETTINGS, client(1, fake.transport()))
 
     async def both():
         await tts.speak("a" * 100, Speaker.MARGARET, meter)
@@ -305,18 +306,80 @@ def test_speak_uses_different_voices():
     assert meter.usd == pytest.approx(0.006)
 
 
+def test_both_directions_of_speech_share_a_connection_pool():
+    providers = create_providers(SETTINGS)
+    assert providers.stt._http is providers.tts._http
+
+
 def test_missing_keys_give_a_clear_error_without_a_request():
     bare = Settings(
         _env_file=None, mock=False, gemini_api_key="", groq_api_key="", deepgram_api_key=""
     )
     fake = Fake()
     with pytest.raises(ProviderError, match="DEEPGRAM_API_KEY"):
-        asyncio.run(DeepgramSpeechToText(bare, fake.transport()).transcribe(b"x", "", CostMeter()))
+        asyncio.run(
+            DeepgramSpeechToText(bare, client(1, fake.transport())).transcribe(
+                b"x", "", CostMeter()
+            )
+        )
     with pytest.raises(ProviderError, match="GEMINI_API_KEY"):
         asyncio.run(
             PromptedModel(language_backends(bare, fake.transport())).classify("Hi", [], CostMeter())
         )
     assert fake.requests == []
+
+
+# Switching providers, through the whole app
+
+
+def replies(decision="undecided"):
+    return {"text": "I'm not sure, dear.", "decision": decision}
+
+
+@pytest.mark.parametrize("first", ["gemini", "groq"])
+def test_hitting_a_limit_mid_session_keeps_everything(make_api, first):
+    says = {"gemini": gemini_says, "groq": groq_says}
+    other = "groq" if first == "gemini" else "gemini"
+    limited = [httpx.Response(429), says[other](CLASSIFIED), httpx.Response(429)]
+    fake = Fake(
+        *[says[first](CLASSIFIED), says[first](replies())] * 2, *limited, says[other](replies())
+    )
+    settings = WITH_GROQ.model_copy(update={"first_model_provider": first})
+    api = make_api(llm=PromptedModel(language_backends(settings, fake.transport())))
+    turns = api.say(
+        api.start(), "I'll warm the towels first.", "Shall I pop the heater on?", "How is that?"
+    )
+    # Trust climbs by the same amount each turn, limit or no limit.
+    assert [turn["state"]["trust"] for turn in turns] == [46, 52, 58]
+    assert all(turn["speaker"] == "margaret" and turn["status"] == "active" for turn in turns)
+    # The provider that took over was given the conversation from the start.
+    assert "I'll warm the towels first." in fake.requests[-1].content.decode()
+
+
+@pytest.mark.parametrize("first", ["gemini", "groq"])
+@pytest.mark.parametrize(
+    "text", ["I can't do this, I'm crying.", "I feel overwhelmed.", "I want to hurt myself."]
+)
+def test_phrase_check_still_pauses_when_both_models_fail(make_api, first, text):
+    fake = Fake(httpx.Response(503), httpx.Response(429))
+    settings = WITH_GROQ.model_copy(update={"first_model_provider": first})
+    api = make_api(llm=PromptedModel(language_backends(settings, fake.transport())))
+    reply = api.say(api.start(), text)[0]
+    assert (reply["status"], reply["speaker"]) == ("paused_distress", "system")
+
+
+def test_env_file_keys_beat_the_terminal_but_other_settings_do_not(tmp_path, monkeypatch):
+    env = tmp_path / ".env"
+    env.write_text("GEMINI_API_KEY=from-file\nGROQ_API_KEY=\nMOCK=0\n")
+    monkeypatch.setenv("GEMINI_API_KEY", "old-terminal-key")
+    monkeypatch.setenv("GROQ_API_KEY", "terminal-groq-key")
+    monkeypatch.setenv("MOCK", "1")
+    local = Settings(_env_file=env)
+    assert local.gemini_api_key.get_secret_value() == "from-file"
+    assert local.groq_api_key.get_secret_value() == "terminal-groq-key"  # blank in the file
+    assert local.mock is True
+    hosted = Settings(_env_file=None)
+    assert hosted.gemini_api_key.get_secret_value() == "old-terminal-key"
 
 
 # Prices

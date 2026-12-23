@@ -226,6 +226,8 @@ def test_short_sessions_are_called_short():
         ("*sighs* No, dear. (looks away) Not today.", "No, dear. Not today."),
         ('Margaret: "I\'ve had one."', "I've had one."),
         ("One. Two. Three. Four.", "One. Two. Three."),
+        ("Well. " + "word " * 24 + "end.", "Well."),  # whole sentences, 25 words at most
+        ("word " * 29 + "end.", "word " * 29 + "end."),  # never cut a lone sentence short
         ("Mrs. Lee knows. I told her.", "Mrs. Lee knows. I told her."),
     ],
 )

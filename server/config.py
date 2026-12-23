@@ -9,6 +9,21 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore", env_ignore_empty=True)
 
+    @classmethod
+    def settings_customise_sources(
+        cls, settings_cls, init_settings, env_settings, dotenv_settings, file_secret_settings
+    ):
+        """Let keys in .env beat keys left over in the terminal.
+
+        Only a local copy has a .env, so a hosted server is unaffected. Other
+        settings keep the usual order, so MOCK=1 on the command line still works.
+        """
+
+        def local_keys() -> dict:
+            return {k: v for k, v in dotenv_settings().items() if k.endswith("_api_key")}
+
+        return init_settings, local_keys, env_settings, dotenv_settings, file_secret_settings
+
     mock: bool = False
     log_level: str = "INFO"
 

@@ -38,8 +38,10 @@ _SAFE_LINES = {
     ),
 }
 
+# Speech takes longer to make the longer it is, so replies stay short.
 MAX_SENTENCES = 3
-MAX_CHARS = 400
+MAX_WORDS = 25
+MAX_CHARS = 250
 _STAGE_DIRECTION = re.compile(r"\*[^*]*\*|\([^)]*\)|\[[^\]]*\]|<[^>]*>")
 _SENTENCE_END = re.compile(r"(?<!\bMr\.)(?<!\bDr\.)(?<!\bMrs\.)(?<=[.!?\u2026])\s+")
 
@@ -66,11 +68,16 @@ def safe_line(direction: Direction, turn: int) -> str:
 
 
 def clean(text: str) -> str:
-    """Keep spoken words only, and no more than three sentences of them."""
+    """Keep spoken words only, and only as many whole sentences as fit."""
     text = _STAGE_DIRECTION.sub(" ", text)
     text = re.sub(r"^\s*margaret\s*:\s*", "", text, flags=re.IGNORECASE)
     text = " ".join(text.replace("*", "").split()).strip('"\u201c\u201d ')
-    text = " ".join(_SENTENCE_END.split(text)[:MAX_SENTENCES])
+    first, *others = _SENTENCE_END.split(text)[:MAX_SENTENCES]
+    text = first
+    for sentence in others:
+        if len(f"{text} {sentence}".split()) > MAX_WORDS:
+            break
+        text = f"{text} {sentence}"
     if len(text) > MAX_CHARS:
         text = text[:MAX_CHARS].rsplit(" ", 1)[0].rstrip(",;:") + "."
     return text
