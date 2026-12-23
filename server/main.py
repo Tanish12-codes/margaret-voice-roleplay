@@ -11,8 +11,10 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.datastructures import Headers, MutableHeaders
 from starlette.exceptions import HTTPException
 from starlette.formparsers import MultiPartParser
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from server.api import router
 from server.config import Settings
@@ -63,30 +65,53 @@ def _configure_logging(level: str) -> None:
     log.setLevel(level.upper())
 
 
-def _limit_uploads(app: FastAPI, max_bytes: int) -> None:
-    # Uploads normally spill to a temporary file above 1 MB. Recordings must
-    # never be stored, so hold them in memory and cap their size instead.
-    MultiPartParser.spool_max_size = max_bytes
+class Guard:
+    """The outer edge of the app: size limit, caching rule and last-resort errors.
 
-    @app.middleware("http")
-    async def guard(request: Request, call_next):
-        length = request.headers.get("content-length", "")
-        if length.isdigit() and int(length) > max_bytes:
-            return _error(BadAudio("That recording is too long.", status=413))
+    Plain ASGI, because the framework's own middleware helper hides from routes
+    that the browser has disconnected, and /api/turn relies on knowing.
+    """
+
+    def __init__(self, app: ASGIApp, max_bytes: int):
+        self._app, self._max_bytes = app, max_bytes
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self._app(scope, receive, send)
+            return
+        length = Headers(scope=scope).get("content-length", "")
+        if length.isdigit() and int(length) > self._max_bytes:
+            too_long = BadAudio("That recording is too long.", status=413)
+            await _error(too_long)(scope, receive, send)
+            return
+
+        started = False
+
+        async def send_marked(message: Message) -> None:
+            nonlocal started
+            if message["type"] == "http.response.start":
+                started = True
+                if scope["path"].startswith("/api"):
+                    MutableHeaders(scope=message)["Cache-Control"] = "no-store"
+            await send(message)
+
         try:
-            response = await call_next(request)
+            await self._app(scope, receive, send_marked)
         except Exception as error:  # noqa: BLE001 - last line of defence
             # Handled here rather than by the server, whose traceback would
             # include the message, and so possibly what a student said.
             frame = traceback.extract_tb(error.__traceback__)[-1]
-            log.error(
-                "%s crashed type=%s at=%s:%s",
-                request.url.path, type(error).__name__, Path(frame.filename).name, frame.lineno,
-            )  # fmt: skip
-            return _error(ApiError())
-        if request.url.path.startswith("/api"):
-            response.headers["Cache-Control"] = "no-store"
-        return response
+            place = f"{Path(frame.filename).name}:{frame.lineno}"
+            log.error("%s crashed type=%s at=%s", scope["path"], type(error).__name__, place)
+            if not started:
+                await _error(ApiError())(scope, receive, send)
+
+
+def _limit_uploads(app: FastAPI, max_bytes: int) -> None:
+    # Uploads normally spill to a temporary file above 1 MB. Recordings must
+    # never be stored, so hold them in memory and cap their size instead.
+    MultiPartParser.spool_max_size = max_bytes
+    app.add_middleware(Guard, max_bytes=max_bytes)
 
 
 def _error(error: ApiError) -> JSONResponse:
