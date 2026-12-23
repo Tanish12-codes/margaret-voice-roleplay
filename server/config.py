@@ -1,5 +1,7 @@
 """Settings, read from the environment or a local .env file."""
 
+from typing import Literal
+
 from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -9,6 +11,8 @@ class Settings(BaseSettings):
 
     mock: bool = False
     log_level: str = "INFO"
+
+    first_model_provider: Literal["gemini", "groq"] = "gemini"
 
     gemini_api_key: SecretStr = SecretStr("")
     gemini_model: str = "gemini-3.5-flash-lite"

@@ -80,6 +80,8 @@ def language_backends(settings: Settings, transport=None) -> list:
         backends.append(GeminiBackend(settings, settings.gemini_model, transport))
     if settings.groq_api_key.get_secret_value():
         backends.append(GroqBackend(settings, transport))
+        if settings.first_model_provider == "groq":
+            backends.reverse()
     elif backends:
         backends.append(GeminiBackend(settings, settings.gemini_fallback_model, transport))
     return backends

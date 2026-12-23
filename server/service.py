@@ -5,6 +5,7 @@ Nothing is written to the session until a reply exists, so a turn that fails
 partway can simply be tried again.
 """
 
+import asyncio
 import base64
 import hashlib
 import logging
@@ -17,6 +18,7 @@ from server import distress, feedback, margaret, rules
 from server.errors import ApiError, ContentBlocked, NoSpeech
 from server.models import (
     Assessment,
+    CostMeter,
     Decision,
     Distress,
     Feedback,
@@ -31,6 +33,10 @@ from server.providers import Providers
 from server.sessions import Session, SessionStore
 
 log = logging.getLogger("margaret")
+
+# Someone in distress must not sit in silence while audio is made. After this
+# long the safety message goes out as text, and the page can show it.
+SAFETY_WAIT_S = 1.5
 
 
 @dataclass(frozen=True)
@@ -53,14 +59,23 @@ class RolePlayService:
     def __init__(self, providers: Providers, store: SessionStore):
         self._providers = providers
         self._store = store
-        # Audio for our own fixed lines only, never anything a student said or
-        # a generated reply. Saves money, and keeps the safety message speakable
-        # during an outage once it has been spoken once.
-        self._fixed_speech: dict[tuple[str, Speaker], Speech] = {}
+        # Audio for our own fixed lines only, never anything a student said or a
+        # generated reply. Made once and shared, so its cost belongs to the
+        # server rather than to any one session.
+        self._fixed: dict[tuple[str, Speaker], asyncio.Task[Speech | None]] = {}
+        self._shared_meter = CostMeter()
+
+    async def close(self) -> None:
+        for task in list(self._fixed.values()):
+            task.cancel()
+        await self._providers.close()
 
     async def start(self) -> Outcome:
         timings = Timings()
         session = self._store.create()
+        # Get the safety messages ready before anyone could need them.
+        for message in distress.MESSAGES.values():
+            self._fixed_speech(message, Speaker.SYSTEM)
         with _timed(timings, "total"):
             session.lines.append(Line(margaret.OPENING, by_student=False))
             speech = await self._speak(
@@ -190,17 +205,34 @@ class RolePlayService:
         self, session: Session, text: str, speaker: Speaker, timings: Timings, *, fixed: bool
     ) -> Speech | None:
         """Speak the text, or return None so the reply still arrives as text."""
-        if fixed and (speech := self._fixed_speech.get((text, speaker))):
-            return speech
         with _timed(timings, "tts"):
+            if not fixed:
+                return await self._synthesise(text, speaker, session.meter)
+            limit = SAFETY_WAIT_S if speaker is Speaker.SYSTEM else None
+            # shield: if we stop waiting, the audio still finishes for next time.
+            waiting = asyncio.shield(self._fixed_speech(text, speaker))
             try:
-                speech = await self._providers.tts.speak(text, speaker, session.meter)
-            except Exception as error:  # noqa: BLE001 - speech is optional, whatever failed
-                log.warning("tts failed session=%s reason=%s", _tag(session), type(error).__name__)
+                return await asyncio.wait_for(waiting, limit)
+            except TimeoutError:
+                log.warning("safety message sent as text session=%s", _tag(session))
                 return None
-        if fixed:
-            self._fixed_speech[text, speaker] = speech
-        return speech
+
+    def _fixed_speech(self, text: str, speaker: Speaker) -> asyncio.Task[Speech | None]:
+        """The shared audio for one of our own lines, made on first use."""
+        key = (text, speaker)
+        task = self._fixed.get(key)
+        # A failed attempt leaves None, so try again next time it is needed.
+        if task is None or (task.done() and (task.cancelled() or task.result() is None)):
+            task = asyncio.create_task(self._synthesise(text, speaker, self._shared_meter))
+            self._fixed[key] = task
+        return task
+
+    async def _synthesise(self, text: str, speaker: Speaker, meter: CostMeter) -> Speech | None:
+        try:
+            return await self._providers.tts.speak(text, speaker, meter)
+        except Exception as error:  # noqa: BLE001 - speech is optional, whatever failed
+            log.warning("tts failed speaker=%s reason=%s", speaker, type(error).__name__)
+            return None
 
     def _finish(self, action: str, outcome: Outcome) -> Outcome:
         """Log numbers and states only. Never log what anyone said."""

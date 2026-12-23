@@ -77,7 +77,7 @@ async def main() -> None:
         ):
             print(result)
     finally:
-        await providers.close()
+        await service.close()
 
 
 if __name__ == "__main__":

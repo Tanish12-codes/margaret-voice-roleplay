@@ -41,7 +41,7 @@ def create_app(
         if missing := settings.missing_keys():
             log.warning("missing keys: %s (set MOCK=1 to run without)", ", ".join(missing))
         yield
-        await providers.close()
+        await app.state.service.close()
 
     app = FastAPI(title="Margaret voice role-play", lifespan=lifespan)
     app.state.settings = settings

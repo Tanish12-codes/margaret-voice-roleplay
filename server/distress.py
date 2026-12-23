@@ -100,26 +100,21 @@ def most_serious(*levels: Distress) -> Distress:
     return max(levels, key=_ORDER.index)
 
 
+# Short on purpose: these are read aloud to someone who may be struggling.
 _STEP_OUT = "I'm stepping out of the role-play. This is the practice app, not Margaret."
-_DANGER = (
-    "If you or anyone else is in immediate danger, call emergency services on"
-    " triple zero, 000, now."
-)
+_DANGER = "If anyone is in immediate danger, call emergency services on triple zero, 000, now."
 
 MESSAGES = {
     Distress.POSSIBLE: (
-        f"{_STEP_OUT} Are you OK? It's fine to stop here. If anything is troubling you,"
-        f" please talk to your trainer. {_DANGER} The role-play stays paused until you"
-        " choose to resume."
+        f"{_STEP_OUT} Are you OK? If anything is troubling you, please stop and talk to your"
+        f" trainer. {_DANGER} We're paused until you choose to resume."
     ),
     Distress.CLEAR: (
-        f"{_STEP_OUT} It sounds like this is hard right now, and that's OK. You've done"
-        " nothing wrong. Please stop and talk to your trainer, who can support you."
-        f" {_DANGER} The role-play stays paused until you choose to resume."
+        f"{_STEP_OUT} This sounds hard right now, and you've done nothing wrong. Please stop"
+        f" and talk to your trainer. {_DANGER} We're paused until you choose to resume."
     ),
     Distress.CRISIS: (
-        f"{_STEP_OUT} What you just said matters, and you don't have to handle it alone."
-        f" {_DANGER} Please go to your trainer, or someone near you, right away and tell"
-        " them how you are feeling. The role-play is paused."
+        f"{_STEP_OUT} What you said matters, and you don't have to handle it alone. {_DANGER}"
+        " Please go to your trainer, or someone near you, right away. We're paused."
     ),
 }

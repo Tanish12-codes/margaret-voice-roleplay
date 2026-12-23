@@ -1,14 +1,16 @@
 """The contract, and the required behaviours, through the HTTP API."""
 
+import asyncio
 import base64
 import logging
 
 import pytest
 from fastapi.testclient import TestClient
 from server.config import Settings
+from server.distress import MESSAGES
 from server.errors import ContentBlocked, ProviderError
 from server.main import create_app
-from server.models import AREAS, Assessment, Decision, Distress, ReplyDraft
+from server.models import AREAS, Assessment, Decision, Distress, ReplyDraft, Speaker
 from server.providers.mock import MockModel, MockTextToSpeech
 
 PATIENT = (
@@ -257,6 +259,37 @@ def test_speech_failure_still_returns_text(make_api):
         reply = api.say(sid, text)[0]
         assert reply["reply_text"]
         assert reply["audio_b64"] is None and reply["audio_mime"] is None
+
+
+def test_slow_speech_never_delays_the_safety_message(make_api, monkeypatch):
+    class Slow(MockTextToSpeech):
+        async def speak(self, text, speaker, meter):
+            if speaker is Speaker.SYSTEM:
+                await asyncio.sleep(30)
+            return await super().speak(text, speaker, meter)
+
+    monkeypatch.setattr("server.service.SAFETY_WAIT_S", 0.05)
+    api = make_api(tts=Slow())
+    reply = api.say(api.start(), "I'm having a panic attack.")[0]
+    assert "trainer" in reply["reply_text"] and reply["audio_b64"] is None
+    assert reply["timings_ms"]["total"] < 1000
+
+
+def test_safety_audio_is_made_once_before_it_is_needed(make_api):
+    spoken = []
+
+    class Recording(MockTextToSpeech):
+        async def speak(self, text, speaker, meter):
+            spoken.append(text)
+            return await super().speak(text, speaker, meter)
+
+    api = make_api(tts=Recording())
+    sid = api.start()
+    api.start()
+    assert set(MESSAGES.values()) <= set(spoken)
+    before = len(spoken)
+    assert api.say(sid, "I'm having a panic attack.")[0]["audio_b64"]
+    assert len(spoken) == before == 4
 
 
 def test_classifier_outage_blocks_replies_but_not_the_safety_message(make_api):

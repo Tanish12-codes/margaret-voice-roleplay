@@ -174,6 +174,12 @@ def test_groq_takes_over_whatever_went_wrong_with_gemini(first):
     assert meter.usd == pytest.approx((1000 * 0.33 + 100 * 0.71) / 1e6)
 
 
+def test_groq_can_go_first():
+    fake = Fake(httpx.Response(429), gemini_says(CLASSIFIED))
+    classify(fake, settings=WITH_GROQ.model_copy(update={"first_model_provider": "groq"}))
+    assert ["groq" in r.url.host for r in fake.requests] == [True, False]
+
+
 def test_groq_is_not_used_while_gemini_works():
     fake = Fake(gemini_says(CLASSIFIED))
     classify(fake, settings=WITH_GROQ)
