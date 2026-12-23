@@ -1,7 +1,7 @@
 """The rules that code, not the model, is responsible for."""
 
 import pytest
-from server import distress, feedback, margaret
+from server import distress, feedback, margaret, prompts
 from server.models import (
     AreaFeedback,
     Assessment,
@@ -192,6 +192,23 @@ def test_invented_quotes_are_rejected_everywhere():
     assert checked.consent.quote == "if you like."
     assert checked.dignity.strength == "You didn't rush her."
     assert "hurry up" not in checked.dignity.improvement
+
+
+def test_blank_strength_gets_a_kind_and_specific_line():
+    forced = [Line("Get up right now.", by_student=True, assessment=WORST)] * 3
+    blank = AreaFeedback("", "Ask her first.", None)
+    checked = feedback.validate(Feedback(blank, blank, blank), forced)
+    strengths = {checked.communication.strength, checked.consent.strength, checked.dignity.strength}
+    assert len(strengths) == 3 and all(strengths)
+
+
+def test_a_choice_made_with_a_threat_is_never_praised():
+    threat = Assessment(Tone.FORCEFUL, frozenset({Signal.OFFERS_CHOICE, Signal.THREATENS}))
+    lines = [Line("Walk there, or do I drag you?", by_student=True, assessment=threat)] * 3
+    consent = feedback.from_signals(lines).consent
+    assert "decision with her" not in consent.strength
+    assert "pressure" in consent.improvement
+    assert "offers_choice" not in prompts.feedback_input(lines)
 
 
 def test_short_sessions_are_called_short():

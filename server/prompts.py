@@ -13,6 +13,7 @@ from server.models import (
     Tone,
     Willingness,
 )
+from server.rules import credited
 
 _WASHES = [Decision.LATER, Decision.BASIN_WASH, Decision.SHOWER]
 
@@ -170,8 +171,9 @@ Judge only what the student did, using these behaviours:
 {behaviours}
 
 For each area give:
-- strength: one sentence on something they really did. If there was little, be \
-gentle and truthful. Never praise something that did not happen.
+- strength: one sentence on something they really did. If there was nothing to \
+praise in this area, leave it as an empty string. Never praise something that did \
+not happen, or a choice or kindness that came with a threat or an order.
 - improvement: one sentence with one specific thing to try next time.
 - quote: a few consecutive words copied exactly from one Student line that show the \
 strength, or the improvement if there is no strength. Use null if none fits.
@@ -193,7 +195,7 @@ def feedback_system() -> str:
 def feedback_input(history: list[Line]) -> str:
     seen = sorted(
         {signal for line in student_lines(history) if line.assessment
-         for signal in line.assessment.signals}
+         for signal in credited(line.assessment)}
     )  # fmt: skip
     script = "\n".join(_script(line) for line in history)
     return f"Observed during the session: {', '.join(seen) or 'nothing notable'}\n\n{script}"

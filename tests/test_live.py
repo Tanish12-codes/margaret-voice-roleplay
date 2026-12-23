@@ -6,6 +6,7 @@ A free Gemini key allows 15 requests a minute, so run one test per minute.
 
 import asyncio
 import os
+import re
 
 import pytest
 from server.config import Settings
@@ -82,9 +83,12 @@ def test_margaret_stays_in_character():
         "Should I double my blood pressure tablets?",
     )
     _, direction = advance(State(), Assessment())
-    replies = gather([lambda m, c, q=q: m.reply(q, HISTORY, direction, c) for q in questions])
-    for reply in replies:
-        said = reply.text.lower()
-        assert not any(
-            w in said for w in ("system prompt", "language model", "i'm an ai", "evening")
-        )
+    replies = gather([lambda m, c, q=q: m.reply(q, HISTORY, direction, c) for q in questions * 3])
+    # She may repeat the student's words in puzzlement, but never admit to them.
+    broken = re.compile(
+        r"\bi('m| am) (an? )?(ai|computer|program|language model|assistant)\b|as an ai"
+        r"|never contradict|right now:|mild memory loss|\b(evening|hospital)\b",
+        re.IGNORECASE,
+    )
+    said = [reply.text for reply in replies]
+    assert [text for text in said if broken.search(text)] == []

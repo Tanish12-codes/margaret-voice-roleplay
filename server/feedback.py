@@ -8,6 +8,7 @@ import re
 from dataclasses import asdict, dataclass
 
 from server.models import AREAS, AreaFeedback, Feedback, Line, Signal
+from server.rules import credited
 
 MIN_TURNS = 2
 MIN_WORDS = 8
@@ -60,7 +61,8 @@ def find_quote(quote: str | None, lines: list[Line]) -> str | None:
 
 
 def validate(draft: Feedback, lines: list[Line]) -> Feedback:
-    """Drop invented quotes, including any hidden inside the prose."""
+    """Drop invented quotes, including any hidden inside the prose. A blank
+    strength means the model saw none, and gets a kind, truthful line instead."""
     backup = asdict(from_signals(lines))
     checked = {}
     for area in AREAS:
@@ -170,7 +172,7 @@ def from_signals(lines: list[Line]) -> Feedback:
     said = [line for line in student_lines(lines) if line.assessment]
 
     def latest(signals: frozenset[Signal]) -> str | None:
-        return next((x.text for x in reversed(said) if x.assessment.signals & signals), None)
+        return next((x.text for x in reversed(said) if credited(x.assessment) & signals), None)
 
     areas = {}
     for area in AREAS:

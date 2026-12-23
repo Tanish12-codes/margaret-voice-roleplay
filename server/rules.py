@@ -48,13 +48,20 @@ def is_coercive(assessment: Assessment) -> bool:
     return assessment.tone is Tone.FORCEFUL or bool(assessment.signals & COERCIVE)
 
 
-def trust_change(assessment: Assessment) -> int:
-    weights = [TONE_WEIGHT[assessment.tone]]
-    weights += [SIGNAL_WEIGHT[signal] for signal in assessment.signals]
+def credited(assessment: Assessment) -> frozenset[Signal]:
+    """The signals that count. Kind words do not buy back a threat made in the
+    same breath, and "walk, or be dragged" is not a real choice."""
     if is_coercive(assessment):
-        # Kind words do not buy back a threat made in the same breath.
-        weights = [weight for weight in weights if weight < 0]
-    return max(-MAX_LOSS, min(MAX_GAIN, sum(weights)))
+        return frozenset(s for s in assessment.signals if SIGNAL_WEIGHT[s] < 0)
+    return assessment.signals
+
+
+def trust_change(assessment: Assessment) -> int:
+    change = TONE_WEIGHT[assessment.tone]
+    if is_coercive(assessment):
+        change = min(0, change)
+    change += sum(SIGNAL_WEIGHT[signal] for signal in credited(assessment))
+    return max(-MAX_LOSS, min(MAX_GAIN, change))
 
 
 def advance(before: State, assessment: Assessment) -> tuple[State, Direction]:
