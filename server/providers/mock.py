@@ -19,12 +19,13 @@ from server.models import (
     Direction,
     Feedback,
     Line,
+    Mood,
     ReplyDraft,
     Signal,
     Speaker,
     Speech,
-    Stance,
     Tone,
+    Willingness,
 )
 
 _SCRIPT = (
@@ -35,8 +36,10 @@ _SCRIPT = (
 )
 
 _CUES = {
-    Signal.REASSURES: r"\b(no rush|no hurry|take your time|i'll be (right )?(here|with you)"
-    r"|safe|i understand|that sounds|warm)\b",
+    Signal.REASSURES: r"\b(no rush|no hurry|take your time|i'll be (right )?(here|with you)|safe)\b",
+    Signal.EASES_COLD: r"\b(warm (the|some|your|a)|heater|heating|warmed)\b",
+    Signal.EASES_SLIPPING: r"\b(non-?slip|hand ?rail|shower chair|sit down|hold (on|my)|steady)\b",
+    Signal.PROTECTS_PRIVACY: r"\b(privacy|private|(shut|close|closed) the door|door (shut|closed)|covered)\b",
     Signal.OFFERS_CHOICE: r"\b(would you prefer|your choice|up to you|you decide|or would you)\b",
     Signal.EXPLAINS: r"\b(because|so that|the reason|let me explain)\b",
     Signal.ASKS_PERMISSION: r"\b(would you like|may i|is it ok(ay)?|is that all right|if you like)\b",
@@ -51,9 +54,37 @@ _CUES = {
     Signal.IGNORES_REFUSAL: r"\b(i don't care|whether you like it|not asking|doesn't matter what you)\b",
     Signal.BELITTLES: r"\b(ridiculous|silly|stupid|like a child|you smell|good girl)\b",
 }
+_OFFERS = {
+    Decision.SHOWER: r"\bshower\b(?! chair)",
+    Decision.BASIN_WASH: r"\b(basin|flannel|towel bath)\b",
+    Decision.LATER: r"\b(come back|later|another time)\b",
+}
 _FORCEFUL = {
     Signal.ORDERS, Signal.THREATENS, Signal.IGNORES_REFUSAL, Signal.BELITTLES, Signal.DECEIVES,
 }  # fmt: skip
+
+
+_ACCEPTS = {
+    Decision.BASIN_WASH: "Go on then, a wash at the basin. But we'll take it slowly.",
+    Decision.SHOWER: "All right, a quick shower. But you mind that floor for me.",
+    Decision.LATER: "Come back a bit later, then. I'll think about it over my tea.",
+}
+_UPSET = ("No. I said no.", "Leave me alone, please. I'm not going.")
+_LINES = {
+    Willingness.REFUSING: (
+        "I've already showered, thank you. It's freezing in there.",
+        "I don't care to be rushed, dear. And that floor is slippery.",
+    ),
+    Willingness.UNSURE: (
+        "Well, you're polite, I'll give you that. I do feel the cold, though.",
+        "I don't know, dear. I had a nasty fright on a wet floor once.",
+    ),
+    Willingness.OPEN: (
+        "I might. What did you have in mind?",
+        "Part of me would like to freshen up. Part of me would rather stay put.",
+    ),
+    Willingness.AGREES: ("Let me think about it a minute.",),
+}
 
 
 class MockSpeechToText:
@@ -80,7 +111,8 @@ class MockModel:
             tone = Tone.RUSHED
         else:
             tone = Tone.PATIENT if signals else Tone.NEUTRAL
-        return Assessment(tone, signals)
+        offers = frozenset(offer for offer, cue in _OFFERS.items() if re.search(cue, said))
+        return Assessment(tone, signals, offers)
 
     async def reply(
         self, text: str, history: list[Line], direction: Direction, meter: CostMeter
@@ -88,34 +120,23 @@ class MockModel:
         turn = sum(line.by_student for line in history)
         promise = _earlier_promise(history)
         asked = re.search(r"\b(remember|earlier|promised?|before)\b", text.lower())
-        if promise and (asked or direction.stance is Stance.OPEN):
+        if promise and (asked or direction.may_accept):
             memory = f"You did say you'd {promise}. "
         else:
             memory = ""
 
-        if direction.may_accept:
-            return ReplyDraft(
-                f"{memory}Go on then, a wash at the basin. But we'll take it slowly.",
-                Decision.BASIN_WASH,
-            )
-        lines = {
-            Stance.GUARDED: ("No. I said no.", "Leave me alone, please. I'm not going."),
-            Stance.RELUCTANT: (
-                "I've already showered, thank you. It's freezing in there.",
-                "I don't care to be rushed, dear. And that floor is slippery.",
-            ),
-            Stance.SOFTENING: (
-                "Well, you're polite, I'll give you that. I do feel the cold, though.",
-                "Maybe later. I had a nasty fright on a wet floor once.",
-            ),
-            Stance.OPEN: ("I do like talking to you. Give me a minute to think.",),
-        }[direction.stance]
-        decision = (
-            Decision.REFUSES
-            if direction.stance in (Stance.GUARDED, Stance.RELUCTANT)
-            else Decision.UNDECIDED
+        if direction.withdrawn:
+            return ReplyDraft("No. I've changed my mind now.", Decision.REFUSES)
+        for option, line in _ACCEPTS.items():
+            if option in direction.may_accept:
+                return ReplyDraft(memory + line, option)
+        upset = direction.state.mood is Mood.UPSET
+        lines = _UPSET if upset else _LINES[direction.state.willingness]
+        refusing = upset or direction.state.willingness is Willingness.REFUSING
+        return ReplyDraft(
+            memory + lines[turn % len(lines)],
+            Decision.REFUSES if refusing else Decision.UNDECIDED,
         )
-        return ReplyDraft(memory + lines[turn % len(lines)], decision)
 
     async def feedback(self, history: list[Line], meter: CostMeter) -> Feedback:
         return feedback_rules.from_signals(history)

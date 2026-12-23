@@ -11,9 +11,9 @@ import logging
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
-from server import distress, feedback, margaret, trust
+from server import distress, feedback, margaret, rules
 from server.errors import ApiError, ContentBlocked, NoSpeech
 from server.models import (
     Assessment,
@@ -146,7 +146,7 @@ class RolePlayService:
             # Too sensitive for the model to read means unsure, so ask.
             return Assessment(distress=Distress.POSSIBLE)
         worst = distress.most_serious(phrases, result.distress)
-        return Assessment(result.tone, result.signals, worst)
+        return replace(result, distress=worst)
 
     def _pause(self, session: Session, level: Distress) -> tuple[str, Speaker]:
         # The student's words are deliberately left out of the history: they are
@@ -157,7 +157,7 @@ class RolePlayService:
     async def _reply(
         self, session: Session, text: str, assessment: Assessment, timings: Timings
     ) -> str:
-        state, direction = trust.advance(session.state, assessment)
+        state, direction = rules.advance(session.state, assessment)
         turn = len(session.lines)
         with _timed(timings, "reply"):
             try:
@@ -166,13 +166,13 @@ class RolePlayService:
                 )
             except ContentBlocked:
                 draft = ReplyDraft("", Decision.REFUSES)
-        reply = margaret.approve(draft, direction, turn).text
-        session.state = state
+        approved = margaret.approve(draft, direction, turn)
+        session.state = rules.record_decision(state, approved.decision)
         session.lines += [
             Line(text, by_student=True, assessment=assessment),
-            Line(reply, by_student=False),
+            Line(approved.text, by_student=False),
         ]
-        return reply
+        return approved.text
 
     async def _feedback(self, session: Session) -> Feedback:
         if feedback.is_too_short(session.lines):
@@ -206,9 +206,9 @@ class RolePlayService:
         """Log numbers and states only. Never log what anyone said."""
         session, t = outcome.session, outcome.timings
         log.info(
-            "%s session=%s status=%s trust=%d stt=%d classify=%d reply=%d tts=%d total=%d"
+            "%s session=%s status=%s trust=%d willingness=%s stt=%d classify=%d reply=%d tts=%d total=%d"
             " audio=%s cost_usd=%.6f",
-            action, _tag(session), session.status, session.state.trust,
+            action, _tag(session), session.status, session.state.trust, session.state.willingness,
             t.stt, t.classify, t.reply, t.tts, t.total,
             outcome.speech is not None, session.meter.usd,
         )  # fmt: skip

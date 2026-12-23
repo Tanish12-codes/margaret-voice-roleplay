@@ -33,6 +33,9 @@ class Signal(StrEnum):
     """Observable things a student can do in one turn."""
 
     REASSURES = "reassures"
+    EASES_COLD = "eases_cold"
+    EASES_SLIPPING = "eases_slipping"
+    PROTECTS_PRIVACY = "protects_privacy"
     OFFERS_CHOICE = "offers_choice"
     EXPLAINS = "explains"
     ASKS_PERMISSION = "asks_permission"
@@ -58,6 +61,7 @@ class Distress(StrEnum):
 class Decision(StrEnum):
     """What Margaret has decided about washing in her latest reply."""
 
+    # The last three are agreements, and only possible if the student offered them.
     REFUSES = "refuses"
     UNDECIDED = "undecided"
     LATER = "later"
@@ -65,13 +69,13 @@ class Decision(StrEnum):
     SHOWER = "shower"
 
 
-class Stance(StrEnum):
-    """How open Margaret is, derived from trust in code."""
+class Willingness(StrEnum):
+    """How close Margaret is to agreeing. Moves at most one stage per turn."""
 
-    GUARDED = "guarded"
-    RELUCTANT = "reluctant"
-    SOFTENING = "softening"
+    REFUSING = "refusing"
+    UNSURE = "unsure"
     OPEN = "open"
+    AGREES = "agrees"
 
 
 @dataclass(frozen=True)
@@ -80,6 +84,7 @@ class Assessment:
 
     tone: Tone = Tone.NEUTRAL
     signals: frozenset[Signal] = frozenset()
+    offers: frozenset[Decision] = frozenset()
     distress: Distress = Distress.NONE
 
 
@@ -88,7 +93,12 @@ class State:
     trust: int = 40
     mood: Mood = Mood.CALM
     tone: Tone = Tone.NEUTRAL
-    coerced: bool = False
+    willingness: Willingness = Willingness.REFUSING
+    concerns_eased: frozenset[Signal] = frozenset()
+    offered: frozenset[Decision] = frozenset()
+    had_choice: bool = False
+    pressured: bool = False
+    agreed_to: Decision | None = None
 
 
 @dataclass(frozen=True)
@@ -105,8 +115,8 @@ class Direction:
     """What code allows Margaret to do in her next reply."""
 
     state: State
-    stance: Stance
-    may_accept: bool
+    may_accept: frozenset[Decision] = frozenset()
+    withdrawn: bool = False
 
 
 @dataclass(frozen=True)

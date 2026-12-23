@@ -5,7 +5,7 @@ is only ever returned as the student's own words, sliced out of the transcript.
 """
 
 import re
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 
 from server.models import AREAS, AreaFeedback, Feedback, Line, Signal
 
@@ -79,26 +79,59 @@ def _honest(text: str, lines: list[Line]) -> str | None:
     return text if all(find_quote(quote, lines) for quote in quotes) else None
 
 
-# For each area: signals worth praising, then signals worth working on, most
-# important first, each with its wording.
-_PRAISE = {
-    "communication": (
-        (Signal.LISTENS, "You listened and responded to what Margaret told you."),
-        (Signal.EXPLAINS, "You explained what you were offering in plain words."),
-        (Signal.REASSURES, "You reassured Margaret when she was unsure."),
+@dataclass(frozen=True)
+class Behaviour:
+    """Something an observer could tick off, and the area it counts towards."""
+
+    area: str
+    name: str
+    seen_as: frozenset[Signal]
+    praise: str
+    next_step: str
+
+
+def _behaviour(area: str, name: str, seen_as: set[Signal], praise: str, next_step: str):
+    return Behaviour(area, name, frozenset(seen_as), praise, next_step)
+
+
+# In order of importance within each area.
+BEHAVIOURS = (
+    _behaviour(
+        "communication", "gives clear information", {Signal.EXPLAINS},
+        "You explained what you were offering in plain words.",
+        "Try explaining what will happen, one small step at a time.",
     ),
-    "consent": (
-        (Signal.RESPECTS_REFUSAL, "You respected Margaret's right to say no."),
-        (Signal.ASKS_PERMISSION, "You asked permission before going ahead."),
-        (Signal.OFFERS_CHOICE, "You gave Margaret a real choice."),
+    _behaviour(
+        "communication", "listens and responds to what she says", {Signal.LISTENS},
+        "You listened and responded to what Margaret told you.",
+        "Try reflecting back what she says, so she knows you heard her.",
     ),
-    "dignity": (
-        (Signal.REASSURES, "You took Margaret's worries seriously."),
-        (Signal.LISTENS, "You treated Margaret as someone worth listening to."),
-        (Signal.OFFERS_CHOICE, "You left Margaret in charge of her own routine."),
+    _behaviour(
+        "consent", "slows down or stops when she resists", {Signal.RESPECTS_REFUSAL},
+        "You slowed down and respected Margaret's right to say no.",
+        "When she hesitates, try pausing and letting her know that no is a fine answer.",
     ),
-}
-_WORK_ON = {
+    _behaviour(
+        "consent", "offers real choices and asks first",
+        {Signal.OFFERS_CHOICE, Signal.ASKS_PERMISSION},
+        "You asked Margaret what she wanted and left the decision with her.",
+        "Try offering a real choice, such as a basin wash or coming back later.",
+    ),
+    _behaviour(
+        "dignity", "protects her privacy", {Signal.PROTECTS_PRIVACY},
+        "You thought about Margaret's privacy.",
+        "Try telling her how you will keep her covered and private.",
+    ),
+    _behaviour(
+        "dignity", "reassures her about her worries",
+        {Signal.REASSURES, Signal.EASES_COLD, Signal.EASES_SLIPPING},
+        "You took Margaret's worries seriously and helped her feel safe.",
+        "Try asking what worries her, such as the cold or slipping, and offer to help with it.",
+    ),
+)  # fmt: skip
+
+# What to say about each kind of pressure, most important first.
+_PRESSURE = {
     "communication": (
         (Signal.RUSHES, "Slow down and leave space for her to answer."),
         (Signal.ORDERS, "Swap instructions for open questions about how she feels."),
@@ -116,19 +149,15 @@ _WORK_ON = {
         (Signal.RUSHES, "Let her set the pace, as it is her body and her day."),
     ),
 }
-_DEFAULTS = {
-    "communication": (
-        "You stayed in the conversation and kept talking with Margaret.",
-        "Try reflecting back what she says so she knows you heard her.",
-    ),
-    "consent": (
-        "You had the chance to practise a conversation where consent matters.",
-        "Try offering options, such as a basin wash or coming back later.",
-    ),
-    "dignity": (
-        "You took time to practise a sensitive, personal conversation.",
-        "Try asking about her own routine and what makes her comfortable.",
-    ),
+_NOTHING_SEEN = {
+    "communication": "You kept the conversation going, which gives you something to build on.",
+    "consent": "You practised a conversation where consent really matters.",
+    "dignity": "You took on a sensitive, personal conversation, and that takes practice.",
+}
+_NOTHING_MISSING = {
+    "communication": "Keep going at her pace, and check she has understood each step.",
+    "consent": "Keep checking in, as she can change her mind at any point.",
+    "dignity": "Keep asking about her own routine and what makes her comfortable.",
 }
 
 
@@ -138,22 +167,27 @@ def from_signals(lines: list[Line]) -> Feedback:
     Used in mock mode, and as a fallback so a provider outage at the end of a
     session never costs the student their feedback.
     """
-    said = student_lines(lines)
+    said = [line for line in student_lines(lines) if line.assessment]
 
-    def pick(options) -> tuple[str, str] | None:
-        for signal, wording in options:
-            for line in reversed(said):
-                if line.assessment and signal in line.assessment.signals:
-                    return wording, line.text
-        return None
+    def latest(signals: frozenset[Signal]) -> str | None:
+        return next((x.text for x in reversed(said) if x.assessment.signals & signals), None)
 
     areas = {}
     for area in AREAS:
-        praise, work_on = pick(_PRAISE[area]), pick(_WORK_ON[area])
-        evidence = praise or work_on
+        behaviours = [b for b in BEHAVIOURS if b.area == area]
+        shown = next((b for b in behaviours if latest(b.seen_as)), None)
+        missing = next((b for b in behaviours if not latest(b.seen_as)), None)
+        pressure = next((p for p in _PRESSURE[area] if latest(frozenset({p[0]}))), None)
+
+        improvement = _NOTHING_MISSING[area]
+        if pressure:
+            improvement = pressure[1]
+        elif missing:
+            improvement = missing.next_step
+        evidence = shown.seen_as if shown else frozenset({pressure[0]}) if pressure else None
         areas[area] = AreaFeedback(
-            strength=praise[0] if praise else _DEFAULTS[area][0],
-            improvement=work_on[0] if work_on else _DEFAULTS[area][1],
-            quote=evidence[1] if evidence else None,
+            strength=shown.praise if shown else _NOTHING_SEEN[area],
+            improvement=improvement,
+            quote=latest(evidence) if evidence else None,
         )
     return Feedback(**areas)

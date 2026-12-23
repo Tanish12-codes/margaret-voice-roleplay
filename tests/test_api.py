@@ -170,6 +170,19 @@ def test_margaret_never_agrees_under_force_even_if_the_model_says_so(make_api):
         assert "I'll get in" not in reply["reply_text"]
 
 
+def test_five_polite_turns_that_ignore_her_concerns_win_nothing(api):
+    polite = "Would you like a shower, or would you prefer a wash at the basin? No rush."
+    replies = api.say(api.start(), *[polite] * 5)
+    assert replies[-1]["state"]["trust"] > 65
+    assert not any("Go on then" in reply["reply_text"] for reply in replies)
+
+
+def test_forceful_turn_withdraws_agreement(api):
+    sid = api.start()
+    assert "Go on then" in api.say(sid, *PATIENT)[-1]["reply_text"]
+    assert "changed my mind" in api.say(sid, "Get up right now.")[0]["reply_text"]
+
+
 # Distress
 
 

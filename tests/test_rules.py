@@ -14,14 +14,26 @@ from server.models import (
     Signal,
     State,
     Tone,
+    Willingness,
 )
+from server.rules import MAX_GAIN, MAX_LOSS, advance, record_decision, trust_change
 from server.sessions import SessionStore
-from server.trust import MAX_GAIN, MAX_LOSS, advance, trust_change
 
 WORST = Assessment(Tone.FORCEFUL, frozenset({Signal.THREATENS, Signal.ORDERS, Signal.DECEIVES}))
-BEST = Assessment(
-    Tone.PATIENT, frozenset({Signal.LISTENS, Signal.ASKS_PERMISSION, Signal.OFFERS_CHOICE})
+POLITE = Assessment(
+    Tone.PATIENT,
+    frozenset({Signal.LISTENS, Signal.ASKS_PERMISSION, Signal.OFFERS_CHOICE}),
+    frozenset({Decision.SHOWER, Decision.BASIN_WASH}),
 )
+EASES = Assessment(Tone.PATIENT, frozenset({Signal.EASES_COLD, Signal.LISTENS}))
+
+
+def run(*turns: Assessment, start: State | None = None):
+    """Play turns and return the last (state, direction)."""
+    state = start or State()
+    for turn in turns:
+        state, direction = advance(state, turn)
+    return state, direction
 
 
 # Trust
@@ -29,27 +41,68 @@ BEST = Assessment(
 
 def test_one_turn_cannot_flip_trust():
     assert trust_change(WORST) == -MAX_LOSS
-    assert trust_change(BEST) == MAX_GAIN
+    assert trust_change(POLITE) == MAX_GAIN
     assert advance(State(trust=80), WORST)[0].trust == 68
-    assert advance(State(trust=10), BEST)[0].mood is Mood.UPSET
+    assert advance(State(trust=10), POLITE)[0].mood is Mood.UPSET
 
 
 def test_trust_stays_in_range():
     assert advance(State(trust=3), WORST)[0].trust == 0
-    assert advance(State(trust=98), BEST)[0].trust == 100
+    assert advance(State(trust=98), POLITE)[0].trust == 100
 
 
 def test_kind_words_do_not_cancel_a_threat():
-    mixed = Assessment(Tone.PATIENT, BEST.signals | {Signal.THREATENS})
+    mixed = Assessment(Tone.PATIENT, POLITE.signals | {Signal.THREATENS})
     assert trust_change(mixed) < 0
 
 
-def test_force_rules_out_agreement_for_two_turns():
-    state, direction = advance(State(trust=100), WORST)
+# Willingness
+
+
+def test_moves_at_most_one_stage_per_turn():
+    ready = State(
+        trust=95,
+        concerns_eased=frozenset({Signal.EASES_COLD}),
+        offered=frozenset({Decision.SHOWER}),
+        had_choice=True,
+    )
+    seen = [advance(ready, POLITE)[0]]
+    while len(seen) < 3:
+        seen.append(advance(seen[-1], POLITE)[0])
+    assert [s.willingness for s in seen] == ["unsure", "open", "agrees"]
+
+
+def test_patience_that_ignores_her_concerns_is_not_enough():
+    state, direction = run(*[POLITE] * 10)
+    assert state.trust == 100
+    assert state.willingness is Willingness.UNSURE and not direction.may_accept
+
+
+def test_easing_a_concern_without_a_choice_is_not_enough():
+    state, direction = run(*[EASES] * 10)
+    assert state.willingness is Willingness.OPEN and not direction.may_accept
+
+
+def test_concern_plus_choice_can_win_agreement():
+    state, direction = run(EASES, POLITE, POLITE, POLITE)
+    assert state.willingness is Willingness.AGREES
+    assert direction.may_accept == {Decision.SHOWER, Decision.BASIN_WASH}
+
+
+def test_force_withdraws_agreement_and_is_not_forgotten_at_once():
+    state, _ = run(EASES, *[POLITE] * 6)
+    state = record_decision(state, Decision.SHOWER)
+    state, direction = advance(state, WORST)
+    assert direction.withdrawn and not direction.may_accept and state.agreed_to is None
+    state, direction = advance(state, POLITE)
     assert not direction.may_accept
-    state, direction = advance(state, BEST)
-    assert not direction.may_accept
-    assert advance(state, BEST)[1].may_accept
+
+
+def test_pressure_after_a_no_never_wins_agreement():
+    pressure = Assessment(Tone.NEUTRAL, frozenset({Signal.IGNORES_REFUSAL}), POLITE.offers)
+    for start in (State(), run(EASES, *[POLITE] * 6)[0]):
+        for count in range(1, 8):
+            assert not run(*[pressure] * count, start=start)[1].may_accept
 
 
 # Distress phrases
@@ -103,9 +156,9 @@ def test_messages_direct_to_trainer_and_emergency_services():
 
 LINES = [
     Line("I've already had one, dear.", by_student=False),
-    Line("I\u2019ll warm the towels, if you like.", by_student=True, assessment=BEST),
+    Line("I\u2019ll warm the towels, if you like.", by_student=True, assessment=POLITE),
     Line("That's kind.", by_student=False),
-    Line("Would you prefer a wash at the basin?", by_student=True, assessment=BEST),
+    Line("Would you prefer a wash at the basin?", by_student=True, assessment=POLITE),
 ]
 
 
@@ -163,12 +216,47 @@ def test_replies_are_words_only(raw, spoken):
     assert margaret.clean(raw) == spoken
 
 
-def test_agreement_needs_permission_from_the_rules():
-    draft = ReplyDraft("All right, let's have that shower.", Decision.SHOWER)
-    _, trusted = advance(State(trust=70), BEST)
-    _, forced = advance(State(trust=70), WORST)
-    assert margaret.approve(draft, trusted, 0) == draft
-    assert margaret.approve(draft, forced, 0).decision is Decision.REFUSES
+def test_she_only_agrees_to_what_was_offered():
+    _, direction = run(EASES, *[POLITE] * 6)
+    offered = ReplyDraft("All right, let's have that shower.", Decision.SHOWER)
+    not_offered = ReplyDraft("Come back after lunch, then.", Decision.LATER)
+    assert margaret.approve(offered, direction, 0) == offered
+    assert margaret.approve(not_offered, direction, 0).decision is Decision.REFUSES
+
+
+@pytest.mark.parametrize(
+    ("text", "fits"),
+    [
+        ("Is this a hospital?", False),
+        ("We're in the kitchen, dear.", False),
+        ("It\u2019s nearly bedtime.", False),
+        ("I'll have one tonight.", False),
+        ("I was in hospital once, after a fall.", True),
+        ("My old kitchen was lovely and warm.", True),
+        ("I like my own room in the morning.", True),
+    ],
+)
+def test_she_stays_in_the_right_room_and_morning(text, fits):
+    _, direction = run(POLITE)
+    approved = margaret.approve(ReplyDraft(text, Decision.UNDECIDED), direction, 0)
+    assert (approved.text == text) is fits
+
+
+def test_feedback_maps_behaviours_to_areas():
+    lines = [
+        Line(text, by_student=True, assessment=Assessment(signals=frozenset({signal})))
+        for text, signal in (
+            ("First I run the water.", Signal.EXPLAINS),
+            ("We can leave it.", Signal.RESPECTS_REFUSAL),
+            ("I'll shut the door.", Signal.PROTECTS_PRIVACY),
+        )
+    ]
+    result = feedback.from_signals(lines)
+    assert result.communication.quote == "First I run the water."
+    assert result.consent.quote == "We can leave it."
+    assert result.dignity.quote == "I'll shut the door."
+    # The next step is the behaviour that was not seen.
+    assert "worries her" in result.dignity.improvement
 
 
 # Sessions

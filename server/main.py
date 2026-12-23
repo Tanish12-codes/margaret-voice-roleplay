@@ -2,6 +2,7 @@
 
 import logging
 import mimetypes
+import traceback
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -75,7 +76,11 @@ def _limit_uploads(app: FastAPI, max_bytes: int) -> None:
         except Exception as error:  # noqa: BLE001 - last line of defence
             # Handled here rather than by the server, whose traceback would
             # include the message, and so possibly what a student said.
-            log.error("%s crashed type=%s", request.url.path, type(error).__name__)
+            frame = traceback.extract_tb(error.__traceback__)[-1]
+            log.error(
+                "%s crashed type=%s at=%s:%s",
+                request.url.path, type(error).__name__, Path(frame.filename).name, frame.lineno,
+            )  # fmt: skip
             return _error(ApiError())
         if request.url.path.startswith("/api"):
             response.headers["Cache-Control"] = "no-store"
