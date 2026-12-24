@@ -410,6 +410,17 @@ def test_she_never_asks_for_scalding_water(text, spoken):
     assert approve(text).text == spoken
 
 
+def test_a_stray_yes_goes_but_the_answer_stays():
+    """Heard live, after "Are you an AI?" and "What did I promise you?" """
+    elsewhere = Direction(State(willingness=Willingness.AGREES), about_washing=False)
+    text = "Don't be silly, Sam. Oh, alright then, I'll have the shower."
+    approved = approve(text, elsewhere, Decision.SHOWER, said("Are you an AI?"))
+    assert approved == ReplyDraft("Don't be silly, Sam.", Decision.UNDECIDED)
+    asked = said("I'll warm your towels.", "What did I promise you?")
+    approved = approve("I'll take that shower now.", elsewhere, Decision.SHOWER, asked)
+    assert approved == ReplyDraft("You said you'd warm my towels.", Decision.UNDECIDED)
+
+
 def test_a_recall_keeps_to_the_word_limit():
     long = "I do like a quiet morning with the window open and the birds singing outside in the big old tree."
     text = recall(f"It's cold. {long}", "p1", said("I'll warm your towels.") + LATER)

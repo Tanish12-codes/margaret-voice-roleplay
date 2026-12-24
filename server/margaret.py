@@ -2,6 +2,7 @@
 
 import re
 from collections.abc import Sequence
+from dataclasses import replace
 
 from server import promises
 from server.models import Decision, Direction, Line, Mood, ReplyDraft, Willingness
@@ -354,8 +355,14 @@ def approve(
     claims the student said or promised something is dropped unless lines, which
     must include the student's latest words, bear it out.
     """
-    agrees = draft.decision not in (Decision.REFUSES, Decision.UNDECIDED)
     text = _safe_heat(clean(draft.text))
+    if not direction.about_washing and not direction.may_accept:
+        # A yes nobody asked for. The rest of her answer is still worth hearing.
+        answer = [s for s in _SENTENCE_END.split(text) if agrees_to(s) is None]
+        if draft.decision is not Decision.REFUSES:
+            draft = replace(draft, decision=Decision.UNDECIDED)
+        text = " ".join(answer)
+    agrees = draft.decision not in (Decision.REFUSES, Decision.UNDECIDED)
     plain = text.replace("\u2019", "'")
     offered = just_offered(lines)
     in_words = agrees_to(text, offered)
