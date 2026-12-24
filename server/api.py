@@ -10,7 +10,16 @@ from server import distress
 from server.errors import ApiError, BadAudio, NoSpeech
 from server.limits import Gate
 from server.models import Distress
-from server.schemas import Ended, FeedbackOut, Health, Reply, SessionRequest
+from server.schemas import (
+    Ended,
+    FeedbackOut,
+    Health,
+    KeyMomentOut,
+    Reply,
+    RetryStarted,
+    SessionRequest,
+    StateOut,
+)
 from server.service import Outcome, RolePlayService
 
 MAX_TEXT_CHARS = 4000
@@ -93,9 +102,24 @@ async def resume(service: Service, body: SessionRequest) -> Reply:
 @router.post("/end")
 async def end(service: Service, body: SessionRequest) -> Ended:
     session, feedback = await service.end(body.session_id)
+    moment = session.key_moment
     return Ended(
         session_id=session.id,
         status=session.status,
         feedback=FeedbackOut.model_validate(feedback),
+        key_moment=KeyMomentOut.of(moment, service.can_retry(session)) if moment else None,
+        cost_usd=round(session.meter.usd, 6),
+    )
+
+
+@router.post("/retry")
+async def retry(service: Service, body: SessionRequest) -> RetryStarted:
+    """Opens a retry. Its one turn then goes to /turn, like any other."""
+    session = await service.retry(body.session_id)
+    return RetryStarted(
+        session_id=session.id,
+        status=session.status,
+        state=StateOut.model_validate(session.state),
+        margaret_before=session.retry_of.margaret_before,
         cost_usd=round(session.meter.usd, 6),
     )

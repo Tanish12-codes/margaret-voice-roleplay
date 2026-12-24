@@ -66,5 +66,11 @@ class TurnLimit(ApiError):
     default = "This session has reached its last turn. End it to see your feedback."
 
 
+class RetryUnavailable(ApiError):
+    status = 409
+    code = "retry_unavailable"
+    default = "There is no moment to try again in this session."
+
+
 class ContentBlocked(Exception):
     """The model declined to answer. Handled by the service, never shown."""

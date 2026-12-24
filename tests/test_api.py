@@ -38,7 +38,7 @@ FORCEFUL = (
 )
 REPLY_KEYS = {
     "session_id", "student_text", "reply_text", "speaker", "audio_b64", "audio_mime",
-    "state", "status", "timings_ms", "cost_usd",
+    "state", "status", "timings_ms", "cost_usd", "retry",
 }  # fmt: skip
 
 
@@ -89,7 +89,7 @@ def test_end_shape_and_repeat(api):
     api.say(sid, *PATIENT)
     first = api.end(sid)
     body = first.json()
-    assert set(body) == {"session_id", "status", "feedback", "cost_usd"}
+    assert set(body) == {"session_id", "status", "feedback", "key_moment", "cost_usd"}
     assert body["status"] == "ended"
     assert set(body["feedback"]) == set(AREAS)
     for area in body["feedback"].values():

@@ -21,9 +21,10 @@ class Api:
     def start(self) -> str:
         return self.http.post("/api/session").json()["session_id"]
 
-    def turn(self, session_id, text=None, audio=None, mime="audio/webm"):
+    def turn(self, session_id, text=None, audio=None, mime="audio/webm", turn_id=None):
         files = {"audio": ("turn.webm", audio, mime)} if audio is not None else None
         data = {"session_id": session_id} | ({"text": text} if text is not None else {})
+        data |= {"turn_id": turn_id} if turn_id else {}
         return self.http.post("/api/turn", data=data, files=files)
 
     def say(self, session_id, *texts) -> list[dict]:
@@ -33,6 +34,9 @@ class Api:
 
     def resume(self, session_id):
         return self.http.post("/api/resume", json={"session_id": session_id})
+
+    def retry(self, session_id):
+        return self.http.post("/api/retry", json={"session_id": session_id})
 
     def end(self, session_id):
         return self.http.post("/api/end", json={"session_id": session_id})

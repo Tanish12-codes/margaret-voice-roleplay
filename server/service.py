@@ -15,14 +15,24 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 
-from server import distress, feedback, margaret, rules
-from server.errors import ApiError, ContentBlocked, NoSpeech, TurnLimit
+from server import distress, feedback, margaret, retry, rules
+from server.errors import (
+    ApiError,
+    ContentBlocked,
+    NoSpeech,
+    RetryUnavailable,
+    SessionPaused,
+    TurnLimit,
+)
 from server.models import (
     Assessment,
+    Attempt,
+    Comparison,
     CostMeter,
     Decision,
     Distress,
     Feedback,
+    KeyMoment,
     Line,
     ReplyDraft,
     Speaker,
@@ -51,6 +61,7 @@ class Outcome:
     speech: Speech | None
     timings: Timings
     student_text: str | None = None
+    comparison: Comparison | None = None
 
     @property
     def audio_b64(self) -> str | None:
@@ -97,13 +108,15 @@ class RolePlayService:
         text: str = "",
         turn_id: str = "",
     ) -> Outcome:
-        session = self._store.get(session_id)
-        async with session.lock:
+        stored = self._store.get(session_id)
+        async with stored.lock:
+            session = stored.current
             if turn_id and session.last_turn and session.last_turn[0] == turn_id:
                 return session.last_turn[1]  # Its reply was lost. It must not count twice.
             session.require_active()
             self._require_turns_left(session, text)
             timings = Timings()
+            comparison = None
             with _timed(timings, "total"):
                 if audio is not None:
                     with _timed(timings, "stt"):
@@ -116,31 +129,77 @@ class RolePlayService:
                     assessment = await self._assess(session, text)
                 if assessment.distress is not Distress.NONE:
                     reply, speaker = self._pause(session, assessment.distress)
+                    stored.key_moment = None  # Not offered again, even after a resume.
                     speech = await self._speak(session, reply, speaker, timings, fixed=True)
                 else:
                     reply, state = await self._reply(session, text, assessment, timings)
                     speaker = Speaker.MARGARET
                     speech = await self._speak(session, reply, speaker, timings, fixed=False)
                     # Nothing below here waits, so these always change together.
+                    session.meter.turns += 1
+                    moment = KeyMoment(
+                        Attempt(text, reply, session.state.trust, state.trust, assessment),
+                        session.state,
+                        tuple(session.lines),
+                    )
                     session.state = state
                     session.lines += [
                         Line(text, by_student=True, assessment=assessment),
                         Line(reply, by_student=False),
                     ]
-            outcome = Outcome(session, reply, speaker, speech, timings, text)
+                    if session.retry_of:
+                        comparison = self._finish_retry(stored, session, moment.attempt)
+                    elif not session.was_paused:
+                        session.key_moment = retry.worst(session.key_moment, moment)
+            outcome = Outcome(session, reply, speaker, speech, timings, text, comparison)
             session.last_turn = (turn_id, outcome)
             return self._finish("turn", outcome)
 
     def _require_turns_left(self, session: Session, text: str) -> None:
-        used = len(feedback.student_lines(session.lines))
-        over = self._turns_per_session and used >= self._turns_per_session
         # Someone typing that they are struggling is always answered.
-        if over and distress.screen(text) is Distress.NONE:
+        if not self._has_turns_left(session) and distress.screen(text) is Distress.NONE:
             raise TurnLimit()
 
+    def _has_turns_left(self, session: Session) -> bool:
+        return not self._turns_per_session or session.meter.turns < self._turns_per_session
+
+    def can_retry(self, session: Session) -> bool:
+        return session.key_moment is not None and self._has_turns_left(session)
+
+    async def retry(self, session_id: str) -> Session:
+        """Go back to just before the key moment. Safe to repeat: a retry that is
+        still waiting for its turn is carried on, not started again."""
+        stored = self._store.get(session_id)
+        async with stored.lock:
+            if stored.current.status is Status.PAUSED:
+                raise SessionPaused()
+            if stored.retry and stored.retry.status is Status.ACTIVE:
+                return stored.retry
+            if stored.status is not Status.ENDED or stored.key_moment is None:
+                raise RetryUnavailable()
+            if not self._has_turns_left(stored):
+                raise TurnLimit()
+            stored.begin_retry()
+            log.info("retry session=%s", _tag(stored))
+            return stored.retry
+
+    def _finish_retry(self, stored: Session, session: Session, second: Attempt) -> Comparison:
+        """A retry is one turn. Its result stays only so a lost reply can be resent."""
+        session.status = Status.ENDED
+        session.lines.clear()
+        first = session.retry_of.attempt
+        return Comparison(
+            first=first,
+            second=second,
+            better=retry.is_better(first, second),
+            note=retry.note(first, second),
+            can_retry=self.can_retry(stored),
+        )
+
     async def resume(self, session_id: str) -> Outcome:
-        session = self._store.get(session_id)
-        async with session.lock:
+        stored = self._store.get(session_id)
+        async with stored.lock:
+            session = stored.current
             session.require_not_ended()
             timings = Timings()
             line = margaret.welcome_back(session.state.mood)
@@ -155,9 +214,11 @@ class RolePlayService:
             )
 
     async def end(self, session_id: str) -> tuple[Session, Feedback]:
-        """End the session. Safe to repeat: the same feedback is returned."""
+        """End the session, or a retry of it. Safe to repeat: the same feedback is
+        returned, and nothing done in a retry changes it."""
         session = self._store.get(session_id)
         async with session.lock:
+            session.retry = None
             if session.feedback is None:
                 timings = Timings()
                 with _timed(timings, "feedback"):
@@ -168,7 +229,11 @@ class RolePlayService:
                     _tag(session), timings.feedback,
                     len(feedback.student_lines(session.lines)), session.meter.usd,
                 )  # fmt: skip
-                # Only the feedback is needed from here on.
+                # From here on only the feedback is needed, and the key moment with the
+                # lines before it, in case the student wants to try it again. The store
+                # drops both when the ended session expires.
+                if feedback.is_too_short(session.lines):
+                    session.key_moment = None
                 session.lines.clear()
                 session.last_turn = None
             return session, session.feedback

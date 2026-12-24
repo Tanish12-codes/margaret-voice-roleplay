@@ -113,6 +113,45 @@ class Line:
 
 
 @dataclass(frozen=True)
+class Attempt:
+    """One student turn and what came of it."""
+
+    student_text: str
+    reply_text: str
+    trust_before: int
+    trust_after: int
+    assessment: Assessment = field(repr=False, default=Assessment())
+
+    @property
+    def change(self) -> int:
+        return self.trust_after - self.trust_before
+
+
+@dataclass(frozen=True)
+class KeyMoment:
+    """The turn that cost the most trust, and the session just before it."""
+
+    attempt: Attempt
+    state: State
+    lines: tuple[Line, ...]
+
+    @property
+    def margaret_before(self) -> str:
+        return self.lines[-1].text
+
+
+@dataclass(frozen=True)
+class Comparison:
+    """A key moment beside a new try at it."""
+
+    first: Attempt
+    second: Attempt
+    better: bool
+    note: str
+    can_retry: bool
+
+
+@dataclass(frozen=True)
 class Direction:
     """What code allows Margaret to do in her next reply."""
 
@@ -139,6 +178,7 @@ class CostMeter:
     so calls that were billed but later failed are still counted."""
 
     usd: float = 0.0
+    turns: int = 0  # Answered by Margaret, retries included.
 
     def add(self, usd: float) -> None:
         self.usd += usd
