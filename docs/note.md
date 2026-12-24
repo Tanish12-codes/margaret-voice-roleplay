@@ -5,32 +5,33 @@ This prototype is **not clinically validated** and **has not been reviewed by ag
 ## Design choices
 
 - **Hold to talk.** The student controls when they are heard, and recording is blocked while Margaret speaks.
-- **Rules decide, the model speaks.** Gemini, with Groq as backup, labels the student's approach and words Margaret's lines. Ordinary code sets her trust and mood and decides whether she may agree.
+- **Rules decide, the model speaks.** Gemini, with Groq as backup, labels the student's approach and words Margaret's lines. Ordinary code sets her trust, decides whether she may agree, and checks her words against that decision. Repeating the same kindness earns less each time.
 - **A respectful "no" can be a good result.** Agreeing to the shower is never presented as the goal.
-- **Distress leaves the role-play completely.** A phrase check and the model both look for it, and the more worried one wins. The screen and voice change and point to the trainer. Rudeness should not trigger it. If a turn cannot be checked, the error message points to the trainer too.
-- **Safety text never waits long for sound.** The safety message first took 13.6 seconds to arrive. Its audio is now prepared at the start, and the server waits at most 1.5 seconds for it, then sends the text alone.
+- **Distress leaves the role-play completely.** A phrase check and the model both look for it, and the more worried one wins. The screen and voice change and point to the trainer. Rudeness should not trigger it.
+- **Safety text never waits long for sound.** The safety message first took 13.6 seconds. Its audio is now prepared early, and the text waits for it 1.5 seconds at most.
 
 ## Evidence behind the design
 
-These sources informed the design. None of them tested this prototype.
+None of these sources tested this prototype.
 
-- **Margaret must be able to hold a "no".** In a small study of a dementia simulator with 14 experts, "too agreeable" was a criticism in 5 of the 20 turns they commented on [1]. So she can agree only after a worry is eased and a real choice is offered.
-- **Feedback is part of the practice.** Among 94 novice counsellors, those given practice with feedback improved at reflecting and asking questions. Those given practice alone did not, and their empathy fell [2]. They were not care students.
+- **Margaret must be able to hold a "no".** In a small study of a dementia simulator with 14 experts, "too agreeable" was a criticism in 5 of the 20 turns they commented on [1]. So she can agree only after a worry is eased and a real choice is offered, and asking again does not wear her down.
+- **Feedback is part of the practice.** Among 94 novice counsellors, those given practice with feedback improved at reflecting and asking questions. Those given practice alone did not, and their empathy fell [2]. They were not care students. Here, praise must match something the student did, with a real quote.
 - **How bathing is offered matters.** After staff training in person-centred bathing, verbal and physical behaviours fell by 18.6% among 240 residents with dementia [3]. So students can offer other options.
 - **Consent and dignity are expected practice.** Australia's strengthened Quality Standards call for choice about how and when intimate care is given (1.2), informed consent and support with decisions (1.3) [4].
 
 ## Limitations
 
-- Distress detection can miss real distress, so keep a trainer nearby. On 32 new test lines, the phrase check alone caught only 4 of 12 distressed ones, and paused on none of the 20 rude or harmless ones. The model normally covers this gap, but not when it is down.
-- Accents, quiet speech and noise may cause transcription errors, which affect the feedback too.
-- One scenario, in English. A server restart ends every session, as nothing is stored.
+- Distress detection can miss real distress, so keep a trainer nearby. The word check caught only 4 of 12 unseen distressed lines. The model normally covers the gap. When it is down, a broader word check also caught 4 of 12, and wrongly paused on 1 of 10 harmless lines.
+- Margaret may still recall a promise nobody made, if it is unusually worded.
+- Accents, quiet speech and noise may cause transcription errors.
+- One scenario, in English. A server restart ends every session.
 - What students say goes to Deepgram, Gemini and, when used, Groq, so no real personal details.
 
 ## Cost per session and speed
 
-**About US$0.025** for six turns, at paid list prices on 23 December 2026. The language model part, US$0.0037, is the measured average of three sessions. Transcription (US$0.0031) and voice (US$0.0184) are estimates, for 7 seconds of speech and 100 characters of reply per turn. Opening and safety audio adds about US$0.03 per server start, shared by all sessions.
+All costs are **estimates** at paid list prices on 24 December 2026, with Gemini first, 7 seconds of speech and a 100-character reply per turn: **about US$0.027 for 6 turns**, US$0.044 for 10 and US$0.066 for 15. The voice is about two thirds of that. Opening and safety audio adds about US$0.03 per server start.
 
-**Reply time is about 9.7 seconds** with Gemini first, or 6.8 with Groq first. This adds up the median time of each step, from 2 to 28 test runs per step; whole turns were not timed. Creating the voice is slowest, at 4.6 seconds. Session length has not been measured with real students.
+With Groq first, 13 spoken turns in one live session took **3.5 to 6.0 seconds** each on the server, without network or playback time. With Gemini first, the median times of each step add up to about 9.7 seconds; whole turns were not timed. Session length has not been measured with real students.
 
 ## Next steps
 

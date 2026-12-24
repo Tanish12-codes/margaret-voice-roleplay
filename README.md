@@ -47,6 +47,26 @@ requests a day, or about 50 turns.
 To run without keys, network calls or cost, set `MOCK=1` in `.env`. Never commit
 `.env`.
 
+A key listed in `.env` wins over one set in your system, even if it is left blank
+there. Without a `.env` file, the system settings are used. At startup the server
+logs which providers are on, but never the keys.
+
+### Limits and access
+
+These protect your provider credit. Set a limit to `0` to turn it off.
+`.env.example` explains every setting.
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `SESSIONS_PER_IP_PER_HOUR` | 40 | New sessions from one address. Wrong access codes count too |
+| `TURNS_PER_IP_PER_MINUTE` | 60 | Turns from one address |
+| `TURNS_PER_SESSION` | 60 | Turns in one session. Feedback still works afterwards |
+| `ACCESS_CODE` | blank (off) | Students must enter this to start. Plain letters and numbers |
+| `PROXY_HOPS` | 0 | How many of your host's proxies sit in front of the server |
+
+A class on one network usually shares an address, so raise the first two for a
+class.
+
 ### Compare a patient and a forceful student
 
 This plays the same scenario both ways in the terminal, and prints how Margaret's
@@ -129,8 +149,8 @@ flowchart LR
   Audio follows, from the server or, if it sent none, from the browser's voice.
 - **Three outside services.** Deepgram turns speech into text and text into
   speech. Gemini reads the student's tone and writes replies and feedback. Groq
-  is optional and by default does Gemini's job only when Gemini fails. What students say is sent
-  to them, so no real personal details should be used.
+  is optional and by default does Gemini's job only when Gemini fails. What
+  students say is sent to them, so no real personal details should be used.
 - **Provider keys stay on the server.** The browser never sees them.
 - **No build step** and no third-party code in the page.
 
@@ -147,10 +167,15 @@ needs HTTPS. Any container host that provides it will do.
    are in memory, so a second instance would not recognise them.
 5. Set the health check path to `/api/health`.
 6. Allow requests of at least 75 seconds, for slow provider replies.
-7. Open the HTTPS address, allow the microphone and complete one session.
+7. Set `PROXY_HOPS` to the number of proxies your host puts in front, usually 1.
+   At 0, everyone behind the proxy shares one set of limits. Leave it at 0 only if
+   there is no proxy, because visitors could otherwise fake their address.
+8. Set `ACCESS_CODE`, and give the code only to your students.
+9. Open the HTTPS address, allow the microphone and complete one session.
 
-There is no sign-in, so anyone with the address can use your provider credit. Set
-spending limits with every provider, and share the address with care.
+There are no user accounts. Without an access code, anyone with the address can use
+your provider credit up to the limits above, so set spending limits with every
+provider too.
 
 To try the container locally:
 
@@ -165,7 +190,8 @@ docker run --rm -p 8000:8000 --env-file .env margaret
   asks before leaving a live session, except on the distress screen.
 - One recording can last up to a minute. It counts down, then sends by itself.
 - One server process only, which suits a demo and not a whole class.
-- Distress detection can be wrong either way. Keep a trainer within reach.
+- Distress detection can be wrong either way. If the language model is down, a
+  word check stands in for it, and that misses a lot. Keep a trainer within reach.
 - Without server audio, the voice depends on what the browser has installed.
 - Transcription may struggle with strong accents, quiet speech or noise.
 - One scenario, in English.

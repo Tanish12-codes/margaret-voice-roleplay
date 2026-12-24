@@ -27,12 +27,13 @@ test("the code field appears only once the server asks, and the code is sent", a
   assert.equal(model().phase, "ready");
 });
 
-test("too many new sessions says to wait, not that the connection failed", async () => {
+test("too many new sessions says to come back later, as that limit is hourly", async () => {
   const api = { createSession: async () => Promise.reject(new ApiError("rate_limited")) };
   const { conversation, model } = page({ api });
   conversation.begin();
   await settle();
-  assert.match(model().notice.text, /wait a minute/i);
+  assert.match(model().notice.text, /try again later/i);
+  assert.doesNotMatch(model().notice.text, /minute|connection/i);
 });
 
 test("limits on turns point to the trainer, and the last turn points to feedback", async () => {
