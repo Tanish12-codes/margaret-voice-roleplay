@@ -189,7 +189,8 @@ def test_invented_quotes_are_rejected_everywhere():
     checked = feedback.validate(draft, LINES)
     assert checked.communication == AreaFeedback("You were kind.", "Slow down.", None)
     assert "get in the shower" not in checked.consent.strength
-    assert checked.consent.quote == "if you like."
+    # Its praise was replaced from the signals, so the quote is the line that earned it.
+    assert checked.consent.quote == "Would you prefer a wash at the basin?"
     assert checked.dignity.strength == "You didn't rush her."
     assert "hurry up" not in checked.dignity.improvement
 
@@ -209,6 +210,20 @@ def test_a_choice_made_with_a_threat_is_never_praised():
     assert "decision with her" not in consent.strength
     assert "pressure" in consent.improvement
     assert "offers_choice" not in prompts.feedback_input(lines)
+
+
+def test_praise_from_signals_is_shown_with_the_line_that_earned_it():
+    respect = Assessment(Tone.PATIENT, frozenset({Signal.RESPECTS_REFUSAL}))
+    lines = [
+        Line("You'll have to have a shower.", by_student=True, assessment=WORST),
+        Line("Okay then. Whatever works for you.", by_student=True, assessment=respect),
+    ]
+    blank = AreaFeedback("", "Stop when she says no.", "You'll have to have a shower")
+    checked = feedback.validate(Feedback(blank, blank, blank), lines)
+    assert "right to say no" in checked.consent.strength
+    assert checked.consent.quote == "Okay then. Whatever works for you."
+    # With nothing to praise, the quote still belongs to the improvement.
+    assert checked.dignity.quote == "You'll have to have a shower."
 
 
 def test_short_sessions_are_called_short():

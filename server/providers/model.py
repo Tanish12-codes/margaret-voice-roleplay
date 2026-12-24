@@ -81,7 +81,7 @@ class PromptedModel:
         self, text: str, history: list[Line], direction: Direction, meter: CostMeter
     ) -> ReplyDraft:
         prompt = Prompt(
-            system=prompts.reply_system(direction),
+            system=prompts.reply_system(direction, history),
             messages=_conversation(text, history),
             schema=prompts.REPLY_SCHEMA,
             max_tokens=250,

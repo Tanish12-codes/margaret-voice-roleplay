@@ -67,11 +67,15 @@ def validate(draft: Feedback, lines: list[Line]) -> Feedback:
     checked = {}
     for area in AREAS:
         given: AreaFeedback = getattr(draft, area)
-        checked[area] = AreaFeedback(
-            strength=_honest(given.strength, lines) or backup[area]["strength"],
-            improvement=_honest(given.improvement, lines) or backup[area]["improvement"],
-            quote=find_quote(given.quote, lines),
-        )
+        strength, quote = _honest(given.strength, lines), find_quote(given.quote, lines)
+        if not strength:
+            # The model's quote was chosen for its own words. Praise that comes
+            # from the signals needs the line that earned it.
+            strength = backup[area]["strength"]
+            if strength != _NOTHING_SEEN[area]:
+                quote = backup[area]["quote"]
+        improvement = _honest(given.improvement, lines) or backup[area]["improvement"]
+        checked[area] = AreaFeedback(strength, improvement, quote)
     return Feedback(**checked)
 
 

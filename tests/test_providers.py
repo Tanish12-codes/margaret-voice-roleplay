@@ -243,6 +243,13 @@ def test_every_reply_prompt_fixes_the_scene():
         assert fact in SCENE
 
 
+def test_margaret_is_shown_her_own_last_lines_so_she_does_not_repeat_them():
+    lines = [Line(f"Her line {n}.", by_student=False) for n in range(5)]
+    prompt = prompts.reply_system(Direction(State()), [*lines, Line("Mine.", by_student=True)])
+    assert "Her line 4." in prompt and "Her line 2." in prompt
+    assert "Her line 1." not in prompt and "Mine." not in prompt
+
+
 def test_prompt_only_mentions_agreement_when_the_rules_allow_it():
     closed = prompts.reply_system(Direction(State(willingness=Willingness.OPEN)))
     basin = prompts.reply_system(

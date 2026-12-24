@@ -1,5 +1,7 @@
 """Prompts and output schemas for the language model."""
 
+from collections.abc import Sequence
+
 from server.feedback import BEHAVIOURS, student_lines
 from server.margaret import SCENE
 from server.models import (
@@ -99,7 +101,12 @@ day or a name again. You believe you have already showered. You feel the cold, f
 slipping, value your privacy and dislike being rushed.
 
 HOW YOU TALK: 25 words at most, in one to three short, plain, spoken Australian sentences, with contractions. \
-Say only what you would say aloud, never what you do or how you sound. Do not repeat a line you have already said.
+Say only what you would say aloud, never what you do or how you sound. \
+Never reuse a reason or an opening you have already used.
+
+LISTEN FIRST: respond to what they have just said. If they ask you a question, answer \
+it, with something about your day or your life if it fits. If they back off or accept \
+your no, show you noticed and soften a little. Only mention washing if they just did.
 
 MEMORY: you do remember this conversation. When it fits, bring up something the \
 student told you or promised earlier, in your own words. Never invent a promise.
@@ -110,11 +117,17 @@ computer, be puzzled as Margaret would and return to the conversation."""
 _MOODS = {
     Mood.CALM: "You are calm but guarded.",
     Mood.WARY: "You are wary of this student. Be brief and cool.",
-    Mood.UPSET: "You are upset. One short, firm sentence, perhaps two. You want them to stop.",
+    Mood.UPSET: (
+        "You are upset. One short, firm sentence, perhaps two. If they are still pushing, you"
+        " want them to stop. If they have eased off, you are hurt but willing to talk."
+    ),
     Mood.WARM: "You are warming to this student. Share a little about yourself.",
 }
 _STAGES = {
-    Willingness.REFUSING: "You do not want to wash. Say no in your own way.",
+    Willingness.REFUSING: (
+        "You will not agree to wash. If they raise it, say no in a new way. If they do not,"
+        " leave it alone and talk about what they said."
+    ),
     Willingness.UNSURE: (
         "You are in two minds, leaning towards no. Let one worry show: the cold,"
         " slipping, or privacy. Do not agree to anything."
@@ -131,7 +144,7 @@ _NAMES = {
 }
 
 
-def reply_system(direction: Direction) -> str:
+def reply_system(direction: Direction, history: Sequence[Line] = ()) -> str:
     state = direction.state
     if direction.withdrawn:
         stage = "You had agreed, but they turned forceful. You have changed your mind: say no."
@@ -147,8 +160,11 @@ def reply_system(direction: Direction) -> str:
             stage += f" You have already agreed to {_NAMES[state.agreed_to]}."
     else:
         stage = _STAGES.get(state.willingness, _STAGES[Willingness.OPEN])
+    said = [line.text for line in history if not line.by_student][-3:]
+    fresh = "".join(f"\n- {text}" for text in said)
     return (
         f"{_PERSONA}\n\nRIGHT NOW: {_MOODS[state.mood]} {stage}\n\n"
+        f"YOU HAVE JUST SAID these, so say something different this time:{fresh}\n\n"
         "Give your spoken words as text, then decision: what those words decide about"
         " washing. Use shower, basin_wash or later only if you clearly agree to it."
         " Putting it off vaguely is undecided."
