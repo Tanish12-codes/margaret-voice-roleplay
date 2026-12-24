@@ -80,14 +80,13 @@ class PromptedModel:
     async def reply(
         self, text: str, history: list[Line], direction: Direction, meter: CostMeter
     ) -> ReplyDraft:
+        # Their latest words may hold a promise too, unless it came with force.
+        latest = [] if direction.state.pressured else [Line(text, by_student=True)]
+        known = [*history, *latest]
         prompt = Prompt(
-            system=prompts.reply_system(
-                # Their latest words may hold a promise too, unless it came with force.
-                direction,
-                history if direction.state.pressured else [*history, Line(text, by_student=True)],
-            ),
+            system=prompts.reply_system(direction, known),
             messages=_conversation(text, history),
-            schema=prompts.REPLY_SCHEMA,
+            schema=prompts.reply_schema(known),
             max_tokens=250,
         )
         return await self._ask(prompt, _parse_reply, meter)
@@ -155,7 +154,7 @@ def _parse_assessment(data: dict) -> Assessment:
 
 
 def _parse_reply(data: dict) -> ReplyDraft:
-    return ReplyDraft(str(data["text"]), Decision(data["decision"]))
+    return ReplyDraft(str(data["text"]), Decision(data["decision"]), data.get("recall"))
 
 
 def _parse_feedback(data: dict) -> Feedback:

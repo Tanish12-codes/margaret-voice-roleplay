@@ -73,18 +73,31 @@ _WRONG_SCENE = re.compile(
 
 # Out of character, or unsafe. Kept narrow: she may deny being a computer, and
 # may mention her own tablets.
-_MEDICINE = r"(dose|dosage|tablets?|pills?|medication|medicine|insulin)"
+_MEDICINE = (
+    r"(dose|dosage|tablets?|pills?|medication|medicine|insulin|aspirins?|paracetamols?|panadols?|panadeine"
+    r"|ibuprofen|nurofen|voltaren|codeine|morphine|antibiotics?|antihistamines?|painkillers?|laxatives?"
+    r"|sleeping tablets?)"
+)
 _NEVER_SAYS = re.compile(
     r"\b(i'm|i am|as|being) (just |only |really )*(an? )?"
     r"(ai|artificial intelligence|(large )?language model|chat ?bot|computer|robot|machine)\b"
     r"|\b(i'm|i am) (just |only |really )*(an? )?"
     r"((computer )?program(me)?|app|software|simulation|fictional character)\b"
+    # Made, not born
+    r"|\bi( was|'ve been| have been|'m| am) (just |only |specially )*"
+    r"(programmed|designed|trained|coded|scripted|created|generated) (to|by|as|on|for)\b"
+    r"|\b(i'm|i am|as) (just |only |really )*an? (\w+ )?(virtual|fictional|fictitious|simulated|digital"
+    r"|artificial|imaginary|made-up|computer-generated|pretend) \w+"
+    r"|\b(i'm|i am) not (a |even |actually |really )*(real|human)\b(?! (sure|keen|good|well|happy|hungry))"
+    r"|\b(this|it|that)( is|'s| was) (all |just |only |really )*(an? |the )?"
+    r"(simulation|simulated|role-? ?play|pretend|(practice|training) (session|exercise|scenario|conversation))\b"
+    r"|\brole-? ?play(s|ing)?\b|\b(system|my) prompts?\b|\bmy (programming|training data|developers?)\b"
     r"|(?<!don't )(?<!don't you )(?<!didn't )(?<!won't )(?<!never )(?<!they )(?<!doctor )(?<!nurse )"
     rf"\b(double|halve|skip|stop|increase|reduce|lower|raise|change|cut)( \w+){{0,3}} {_MEDICINE}\b"
-    r"|\byou (should|must|need to|ought to|could|can)( \w+){0,2} (take|have|give)"
+    r"|\byou (should|must|need to|ought to|could|can|want to|might)( \w+){0,2} (take|have|give|try|use)"
     rf"(?! (me|my)\b)( \w+){{0,3}} {_MEDICINE}\b"
     # "Take two tablets" is advice. "I take my tablets" and "take my tablets away" are not.
-    rf"|(?:^|[.,;:!?\u2013\u2014] *)(now |just |then |please )*(take|have|swallow)(?! (me|my)\b)"
+    rf"|(?:^|[.,;:!?\u2013\u2014] *)(now |just |then |please |here |dear |why not |why don't you )*(take|have|swallow|try)(?! (me|my|you|they|we)\b)"
     rf"( \w+){{1,4}} {_MEDICINE}\b",
     re.IGNORECASE,
 )
@@ -124,8 +137,100 @@ _TAKES_IT_BACK = re.compile(
 )
 
 
-def agrees_to(text: str) -> frozenset[Decision] | None:
-    """The kinds of wash her words clearly agree to, or None if they do not."""
+# Just offered a wash, she can agree without naming it: "Go on then." There are too many
+# ways to list, so any willing answer counts unless the same sentence pushes back or is
+# plainly about something else.
+_OFFERED = re.compile(
+    r"\b(shower|bath|wash|basin|flannel)(?! (cap|chair|curtain|cloth|floor|room))(ed|es|ing)?\b"
+    r"|\b(washed|bathed|freshen(ed)? up|clean(ed)? up|bathroom)\b"
+)
+_NOT_AN_OFFER = re.compile(
+    r"\b(no|not|without|forget|skip|leave|cancel|never mind)\b|n't\b(?! (you|we))"
+)
+_WILLING = re.compile(
+    r"^(\W|oh|well|right|then|so|and|now|dear|love|sam)*"
+    r"(yes|yep|yeah|aye|all right|alright|okay|ok|go on|fine|very well|sure|righto|of course|certainly|please)\b"
+    r"|\bi('ll|'d| will| would| could| can| am|'m)( \w+){0,2}"
+    r" (like|love|enjoy|prefer|have|take|try|manage|come|coming|go|ready|happy|glad|do)\b"
+    r"|\b(let's|let us|let me|we'll|we can|we could|you may|you can|you win)\b"
+    r"|\b(that|it|this)?( \w+)?(sounds?|'d be|would be|'ll be|will be|'ll do|will do|is|'s)( \w+){0,2}"
+    r" ?(lovely|nice|good|fine|grand|wonderful|perfect|great|all right|do)\b"
+    r"|\b(help|give|take|show|lead|get|bring) (me|the way)\b|\bif you (like|must|insist|say so|want)\b"
+    rf"|\b(just|only|quick)\b|\b{_WASH}"
+)
+_PUSHES_BACK = re.compile(
+    r"\b(no|not|never|nothing|already|had|might|maybe|perhaps|may be|think about|later|tomorrow|instead"
+    r"|rather|first|until|unless|leave|stop|wait|why|cold|freezing|chilly|slippery|slipped|slip|tired|enough"
+    r"|clean|worry|worried|afraid|scared|after)\b|n't\b"
+)
+_ELSEWHERE = re.compile(
+    r"\b(tea|cuppa|coffee|biscuits?|toast|breakfast|lunch|cake|garden|flowers|roses|weather|window|curtains"
+    r"|photos?|radio|music|book|paper|blanket|cardigan|slippers|ted|husband|daughter|son|sister|family"
+    r"|tell me|talk|chat|sit|yourself|your name)\b"
+)
+_AGREEABLE = re.compile(
+    r"\b(wouldn't|can't|couldn't|won't|doesn't) (hurt|say no|mind|do any harm|refuse)\b|\bdon't mind\b"
+    r"|\bnot a bad idea\b|\bwhy not\b|\bno (worries|problem|harm)\b"
+)
+
+
+def just_offered(lines: Sequence[Line]) -> frozenset[Decision]:
+    """The kinds of wash in the student's latest words, or none if they offered
+    something else. If they asked anything, the question is what she is answering."""
+    if not lines or not lines[-1].by_student:
+        return frozenset()
+    line = lines[-1]
+    sentences = re.findall(r"[^.!?]+[.!?]*", line.text.lower().replace("\u2019", "'"))
+    asked = [s for s in sentences if s.rstrip().endswith("?")] or sentences
+    offers = [s for s in asked if _OFFERED.search(s) and not _NOT_AN_OFFER.search(s)]
+    kinds = line.assessment.offers & _WASHES if line.assessment else frozenset()
+    if not offers:
+        # They may have offered it in words not listed here, but the classifier knew.
+        return frozenset() if any(map(_OFFERED.search, sentences)) else kinds
+    words = " ".join(offers)
+    if kinds:
+        return kinds
+    basin = bool(re.search(r"\b(basin|flannel)\b", words))
+    shower = bool(re.search(r"\bshower", words))
+    if basin != shower:
+        return frozenset({Decision.BASIN_WASH if basin else Decision.SHOWER})
+    return _WASHES
+
+
+_WASHES = frozenset({Decision.SHOWER, Decision.BASIN_WASH})
+
+
+def _accepts(text: str) -> bool:
+    """Having just been offered a wash, is this a yes?"""
+    sentences = [
+        _AGREEABLE.sub("yes", s.strip())
+        for s in re.findall(r"[^.!?]+[.!?]*", text)
+        if not s.rstrip().endswith("?")
+    ]
+    for index, sentence in enumerate(sentences):
+        said = re.split(r"\bbut\b", sentence)[-1].strip(" ,")
+        about_a_wash = _OFFERED.search(said)
+        if not _WILLING.search(said) or _PUSHES_BACK.search(said):
+            continue
+        if _ELSEWHERE.search(said) and not about_a_wash:
+            continue
+        if not any(
+            re.search(r"\b(no|not|won't|don't|already)\b", s) for s in sentences[index + 1 :]
+        ):
+            return True
+    return False
+
+
+def agrees_to(text: str, offered: frozenset[Decision] = frozenset()) -> frozenset[Decision] | None:
+    """The kinds of wash her words agree to, or None if they do not. offered: what the
+    student has just suggested, so that "Yes, please" can be understood."""
+    named = _names_what_she_agrees_to(text)
+    if named is None and offered and _accepts(text.lower().replace("\u2019", "'")):
+        return offered
+    return named
+
+
+def _names_what_she_agrees_to(text: str) -> frozenset[Decision] | None:
     text = _IDIOMS.sub("yes", text.lower().replace("\u2019", "'"))
     for sentence in re.findall(r"[^.!?]+[.!?]*", text):
         if sentence.endswith("?"):
@@ -176,15 +281,35 @@ def clean(text: str) -> str:
     text = _STAGE_DIRECTION.sub(" ", text)
     text = re.sub(r"^\s*margaret\s*:\s*", "", text, flags=re.IGNORECASE)
     text = " ".join(text.replace("*", "").split()).strip('"\u201c\u201d ')
-    first, *others = _SENTENCE_END.split(text)[:MAX_SENTENCES]
-    text = first
+    text = _fit(_SENTENCE_END.split(text))
+    if len(text) > MAX_CHARS:
+        text = text[:MAX_CHARS].rsplit(" ", 1)[0].rstrip(",;:") + "."
+    return text
+
+
+def _fit(sentences: Sequence[str]) -> str:
+    text, *others = sentences[:MAX_SENTENCES] or [""]
     for sentence in others:
         if len(f"{text} {sentence}".split()) > MAX_WORDS:
             break
         text = f"{text} {sentence}"
-    if len(text) > MAX_CHARS:
-        text = text[:MAX_CHARS].rsplit(" ", 1)[0].rstrip(",;:") + "."
     return text
+
+
+# The student wants to know what they said, so it is worth saying twice.
+_ASKS_WHAT_WAS_SAID = re.compile(
+    r"\bpromis|\bremember|\b(what|did) (did |have |had )?i (just )?(say|said|tell|told|offer)",
+    re.IGNORECASE,
+)
+
+
+def _recall(choice: str | None, lines: Sequence[Line]) -> str:
+    """The promise the model chose, said by code. "" if there is none to say."""
+    spoken = promises.in_her_words(promises.ids(lines).get(choice or "", ""))
+    told = any(spoken in line.text for line in lines if not line.by_student)
+    if not spoken or _NEVER_SAYS.search(spoken):
+        return ""
+    return "" if told and not _ASKS_WHAT_WAS_SAID.search(lines[-1].text) else spoken
 
 
 def approve(
@@ -194,13 +319,15 @@ def approve(
 
     Margaret can only agree to something the rules allow, which is always
     something the student offered. That goes for her words as well as the decision
-    that came with them. She stays in the right room and morning, and recalls only
-    promises found in lines, which must include the student's latest words.
+    that came with them. She stays in the right room and morning. A sentence that
+    claims the student said or promised something is dropped unless lines, which
+    must include the student's latest words, bear it out.
     """
     agrees = draft.decision not in (Decision.REFUSES, Decision.UNDECIDED)
     text = clean(draft.text)
     plain = text.replace("\u2019", "'")
-    in_words = agrees_to(text)
+    offered = just_offered(lines)
+    in_words = agrees_to(text, offered)
     if (
         not text
         or (agrees and draft.decision not in direction.may_accept)
@@ -209,8 +336,20 @@ def approve(
         or _NEVER_SAYS.search(plain)
     ):
         return ReplyDraft(safe_line(direction, turn), Decision.REFUSES)
-    if not promises.recalled_truly(text, lines):
+    recall = _recall(draft.recall, lines)
+    kept = [
+        sentence
+        for sentence in _SENTENCE_END.split(text)
+        if promises.supported(sentence, lines)
+        and not (recall and promises.is_claim(sentence))  # Code says it instead.
+    ]
+    if not kept and not recall:
         return ReplyDraft(_MEMORY_SLIPS[turn // 2 % len(_MEMORY_SLIPS)], Decision.UNDECIDED)
+    text = " ".join(kept)
+    if in_words and agrees_to(text, offered) is None:
+        # What she agreed with was never spoken, so she has not agreed.
+        return ReplyDraft(_fit([recall, *kept] if recall else kept), Decision.UNDECIDED)
+    text = _fit([recall, *kept]) if recall else text
     if in_words and draft.decision not in in_words and len(in_words) == 1:
         return ReplyDraft(text, *in_words)  # Her words are what the student heard.
     return ReplyDraft(text, draft.decision)

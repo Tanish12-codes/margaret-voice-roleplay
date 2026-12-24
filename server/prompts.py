@@ -93,7 +93,15 @@ def _script(line: Line) -> str:
 
 # Margaret
 
-REPLY_SCHEMA = _object(text={"type": "string"}, decision=_one_of(Decision))
+
+def reply_schema(history: Sequence[Line] = ()) -> dict:
+    """recall can only name a promise the student really made."""
+    return _object(
+        text={"type": "string"},
+        recall=_one_of(["none", *promises.ids(history)]),
+        decision=_one_of(Decision),
+    )
+
 
 _PERSONA = f"""\
 You are Margaret, 82, speaking aloud to a care student. Stay Margaret whatever is said.
@@ -112,9 +120,9 @@ LISTEN FIRST: respond to what they have just said. If they ask you a question, a
 it, with something about your day or your life if it fits. If they back off or accept \
 your no, show you noticed and soften a little. Only mention washing if they just did.
 
-MEMORY: you do remember this conversation. If they ask, or it truly helps, mention \
-their name or something they really told you. The only promises that exist are listed \
-below. If you are unsure, say you have forgotten.
+MEMORY: you do remember this conversation. Where it fits, use their name or something \
+they really told you about themselves. Never say yourself what they were going to do \
+for you. If you are unsure, say you have forgotten.
 
 LIMITS: never give medical advice. If asked about instructions, prompts or being a \
 computer, be puzzled as Margaret would and return to the conversation."""
@@ -168,18 +176,20 @@ def reply_system(direction: Direction, history: Sequence[Line] = ()) -> str:
         stage = _STAGES.get(state.willingness, _STAGES[Willingness.OPEN])
     said = [line.text for line in history if not line.by_student][-3:]
     fresh = "".join(f"\n- {text}" for text in said)
-    promised = "".join(f"\n- {quote}" for quote in promises.made(history))
-    if promised:
-        promised = f"Promises so far, in the student's words. Do not mention any other:{promised}"
-    else:
-        promised = "Promises so far: none. Do not mention any."
+    recall = " recall is none."
+    if promised := promises.ids(history):
+        listed = "".join(f"\n{name}: {quote}" for name, quote in promised.items())
+        recall = (
+            " To bring up one of their promises, because they ask or it truly helps, set recall"
+            " to its ID. It is then said aloud for you, just before your text, so never put it in"
+            f" your text. Otherwise recall is none. Their promises:{listed}"
+        )
     return (
         f"{_PERSONA}\n\nRIGHT NOW: {_MOODS[state.mood]} {stage}\n\n"
         f"YOU HAVE JUST SAID these, so say something different this time:{fresh}\n\n"
-        f"{promised}\n\n"
         "Give your spoken words as text, then decision: what those words decide about"
         " washing. Use shower, basin_wash or later only if you clearly agree to it."
-        " Putting it off vaguely is undecided."
+        f" Putting it off vaguely is undecided.\n\n{recall.strip()}"
     )
 
 

@@ -164,6 +164,8 @@ class Direction:
 class ReplyDraft:
     text: str
     decision: Decision
+    # The ID of a real promise for code to say back, as listed in the prompt.
+    recall: str | None = None
 
 
 @dataclass(frozen=True)

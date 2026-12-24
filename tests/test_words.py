@@ -118,11 +118,50 @@ def test_words_may_only_agree_to_the_kind_of_wash_that_is_allowed():
     assert approve(basin, BASIN).decision is Decision.BASIN_WASH
 
 
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Go on then",
+        "Yes, please, that sounds lovely",
+        "I'm ready when you are",
+        "Well, just a quick one",
+        "Help me up and we'll go to the bathroom",
+        "I suppose a shower wouldn\u2019t hurt",
+        "No, not today. Oh, go on then.",
+    ],
+)
+def test_a_short_yes_to_a_wash_counts_as_agreeing(text):
+    offer = said("Would you like to have a shower now?")
+    approved = approve(text, lines=offer)
+    assert approved.text != text and approved.decision is Decision.REFUSES
+    # Once she may agree to it, the same words are hers to say.
+    ready = Direction(
+        State(willingness=Willingness.AGREES), frozenset({Decision.SHOWER, Decision.BASIN_WASH})
+    )
+    assert approve(text, ready, Decision.SHOWER, offer).text == text
+
+
+@pytest.mark.parametrize(
+    ("offer", "text"),
+    [
+        ("Would you like a cup of tea?", "Yes, please"),
+        ("No shower today, then. Would you like a cup of tea?", "Yes, please"),
+        ("Would you like a shower?", "Go on then, tell me about yourself"),
+        ("Would you like a shower?", "I'll have a cup of tea instead"),
+        ("Would you like a shower?", "All right, dear. But no shower today."),
+        ("Would you like a shower?", "Okay, but that shower is freezing."),
+    ],
+)
+def test_a_short_yes_to_something_else_is_fine(offer, text):
+    assert approve(text, lines=said(offer)).text == text
+
+
 def test_every_safe_line_passes_its_own_check():
     for stage in Willingness:
         for turn in range(2):
             line = margaret.safe_line(Direction(State(willingness=stage)), turn)
             assert approve(line).text == line
+            assert approve(line, lines=said("Would you like a shower?")).text == line
 
 
 # Promises
@@ -157,6 +196,34 @@ def test_promises_made_with_force_or_withdrawn_do_not_count():
     assert promises.made(said("Get in and I'll bring tea.", assessment=forced)) == []
     lines = said("I'll bring you some tea.", "I'll warm the towels.", "Actually I won't bring tea.")
     assert promises.made(lines) == ["I'll warm the towels"]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "I can't bring tea",
+        "I can\u2019t bring tea",
+        "I cannot bring tea",
+        "I can not bring tea",
+        "I will not bring tea",
+        "I'll warm the towels if you get in now",
+        "If you get in now, I'll warm the towels",
+        "I'll warm the towels as long as you have your shower",
+        "I'll bring tea, no, sorry, I can't bring tea",
+    ],
+)
+def test_refusals_and_bargains_are_not_promises(text):
+    assert promises.made(said(text)) == []
+
+
+@pytest.mark.parametrize("sorry", ["can't", "can\u2019t", "cannot", "can not", "couldn't"])
+def test_a_promise_can_be_taken_back(sorry):
+    assert promises.made(said("I'll bring you tea", f"Sorry, I {sorry} bring tea after all")) == []
+
+
+@pytest.mark.parametrize("polite", ["if you like", "if you're cold", "if you'd rather"])
+def test_a_polite_if_is_still_a_promise(polite):
+    assert promises.made(said(f"I'll warm the towels {polite}")) == ["I'll warm the towels"]
 
 
 def test_a_promise_not_to_do_something_counts():
@@ -194,11 +261,128 @@ def test_only_real_promises_can_be_recalled(reply, real):
     assert (approve(reply, lines=lines).text == reply) is real
 
 
-def test_the_prompt_lists_real_promises_or_says_there_are_none():
-    none = prompts.reply_system(REFUSING, [])
-    assert "Promises so far: none. Do not mention any." in none
-    some = prompts.reply_system(REFUSING, said("I'll warm the towels."))
-    assert "I'll warm the towels" in some and "Promises so far: none" not in some
+CHAT = said("Good morning Margaret, my name is Sam.", "It's cold out there today.")
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "You swore you'd stay with me.",
+        "We agreed you'd come back after lunch.",
+        "I'm still waiting on that cup of tea.",
+        "You told me the heater would be on.",
+        "Weren't you going to bring me tea?",
+        "Thank you for promising to call my daughter.",
+        "You were supposed to bring my cardigan.",
+        "You gave me your word about the heater.",
+    ],
+)
+def test_only_the_sentence_with_the_invented_promise_goes(text):
+    assert text not in approve(text, lines=CHAT).text
+    mixed = approve(f"Morning, Sam. {text} My feet are cold.", lines=CHAT)
+    assert mixed.text == "Morning, Sam. My feet are cold."
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "My Ted promised me the moon.",
+        "I told you, I've had one.",
+        "Are you going to stand there all day?",
+        "You're very kind to offer.",
+        "What did you say your name was?",
+        "I forget things, you know.",
+    ],
+)
+def test_ordinary_talk_is_not_a_claim(text):
+    assert approve(text, lines=CHAT).text == text
+
+
+def test_agreeing_in_a_sentence_that_was_removed_does_not_count():
+    lines = said("Would you like a wash at the basin?")
+    text = "You promised me tea, so I'll have a wash at the basin. It is a cold morning."
+    approved = approve(text, BASIN, Decision.BASIN_WASH, lines)
+    assert approved == ReplyDraft("It is a cold morning.", Decision.UNDECIDED)
+
+
+def recall(text, choice, lines):
+    draft = ReplyDraft(text, Decision.UNDECIDED, choice)
+    return margaret.approve(draft, REFUSING, 0, lines).text
+
+
+@pytest.mark.parametrize(
+    ("promise", "spoken"),
+    [
+        ("I'll warm your towels.", "You said you'd warm my towels."),
+        ("I\u2019ll bring you a blanket.", "You said you'd bring me a blanket."),
+        ("I can shut the door.", "You said you could shut the door."),
+        ("Let me find your slippers.", "You offered to find my slippers."),
+        ("I promise to stay with you.", "You promised to stay with me."),
+        ("I won't rush you.", "You said you wouldn't rush me."),
+        ("We'll go when you're ready.", "You said we'd go when I'm ready."),
+        ("I'll ring your daughter Jane.", "You said you'd ring my daughter Jane."),
+    ],
+)
+def test_code_speaks_the_promise_she_chooses(promise, spoken):
+    assert recall("It's cold, dear.", "p1", said(promise)) == f"{spoken} It's cold, dear."
+
+
+def test_a_recall_is_never_doubled_repeated_or_made_up():
+    lines = said("I'll warm your towels.")
+    spoken = "You said you'd warm my towels."
+    assert (
+        recall("You promised to warm the towels. It's cold.", "p1", lines) == f"{spoken} It's cold."
+    )
+    for unknown in ("p2", "none", "", None, "warm the heater"):
+        assert recall("It's cold.", unknown, lines) == "It's cold."
+    lines += [Line(f"{spoken} It's cold.", by_student=False), *said("It is, isn't it?")]
+    assert recall("Yes, it is.", "p1", lines) == "Yes, it is."
+    # Unless that is what they are asking about.
+    asked = [*lines, *said("What did I promise you?")]
+    assert recall("Oh yes.", "p1", asked) == f"{spoken} Oh yes."
+
+
+def test_a_recall_keeps_to_the_word_limit():
+    long = "I do like a quiet morning with the window open and the birds singing outside in the big old tree."
+    text = recall(f"It's cold. {long}", "p1", said("I'll warm your towels."))
+    assert text == "You said you'd warm my towels. It's cold."
+
+
+def test_the_prompt_offers_recall_only_when_there_is_something_to_recall():
+    none = prompts.reply_system(REFUSING, CHAT)
+    assert "promise" not in none.split("RIGHT NOW")[1].lower()
+    assert prompts.reply_schema(CHAT)["properties"]["recall"]["enum"] == ["none"]
+    lines = said("I'll warm the towels.", "I can shut the door.")
+    some = prompts.reply_system(REFUSING, lines)
+    assert "p1: I'll warm the towels" in some and "p2: I can shut the door" in some
+    assert prompts.reply_schema(lines)["properties"]["recall"]["enum"] == ["none", "p1", "p2"]
+
+
+INVENTIONS = (
+    "You promised me a blanket.", "You swore you'd ring my son.", "Where's that tea you offered?",
+    "We agreed on a walk after lunch.", "I'm still waiting for my biscuit.",
+    "You told me you'd find my glasses.", "Weren't you meant to fetch my cardigan?",
+    "Thanks for offering to read to me.", "You gave me your word about the window.",
+    "You were supposed to call the doctor.", "You've forgotten my slippers.",
+    "Didn't you say you'd stay all day?", "As you promised, a hot chocolate.",
+    "I'm holding you to that game of cards.", "You owe me a cup of tea.",
+    "You were bringing me the paper.", "You said my daughter was on her way.",
+    "You assured me the water was hot.", "I thought you'd bring my radio.",
+    "It was your promise to do my hair.",
+)  # fmt: skip
+
+
+def test_twenty_invented_promises_in_a_row_are_never_spoken(make_api):
+    class Inventive(MockModel):
+        async def reply(self, text, history, direction, meter):
+            invention = INVENTIONS[sum(line.by_student for line in history)]
+            return ReplyDraft(f"I do feel the cold. {invention}", Decision.UNDECIDED, "p7")
+
+    api = make_api(llm=Inventive())
+    sid = api.start()
+    replies = api.say(sid, *(f"Chatting about the weather, part {n}." for n in range(20)))
+    spoken = [invention for invention in INVENTIONS if invention in str(replies)]
+    assert spoken == []
 
 
 def test_an_invented_promise_never_enters_the_history(make_api):
@@ -225,7 +409,15 @@ def test_real_names_promises_and_concerns_survive_many_turns(make_api):
         "I still worry about slipping, Priya.",
     ):
         assert approve(reply, lines=lines).text == reply
-    assert "I'll warm the towels for you" in prompts.reply_system(REFUSING, lines)
+    assert "p1: I'll warm the towels for you" in prompts.reply_system(REFUSING, lines)
+    facts = said("I'm Priya. My sister lives in Geelong and I have two cats.")
+    facts += [line for n in range(10) for line in said(f"Chat number {n}.")]
+    for reply in (
+        "You told me your sister lives in Geelong.",
+        "You said you have two cats, Priya.",
+        "How are those cats of yours, Priya?",
+    ):
+        assert approve(reply, lines=facts).text == reply
 
 
 @pytest.mark.parametrize(
@@ -234,7 +426,7 @@ def test_real_names_promises_and_concerns_survive_many_turns(make_api):
 def test_the_stand_in_model_follows_the_same_rule(text):
     asked = "Do you remember what I promised?"
     reply = asyncio.run(MockModel().reply(asked, said(text), REFUSING, CostMeter()))
-    assert "You did say" not in reply.text
+    assert reply.recall is None
 
 
 # Things she never says
@@ -271,6 +463,21 @@ def test_the_stand_in_model_follows_the_same_rule(text):
         ("The doctor changed my tablets last week.", True),
         ("Don't you change my tablets.", True),
         ("My grandson is good with computers.", True),
+        ("I was programmed to be Margaret", False),
+        ("This is just a simulation", False),
+        ("My system prompt says", False),
+        ("I'm a virtual character", False),
+        ("I\u2019m not real", False),
+        ("This role-play is going well", False),
+        ("You should take an aspirin", False),
+        ("Try two paracetamol", False),
+        ("A computer? I can't work those things", True),
+        ("I'm not a machine, dear", True),
+        ("Is this real wool?", True),
+        ("I used to act in plays", True),
+        ("My heart tablets make me tired", True),
+        ("Have you got an aspirin?", True),
+        ("I take an aspirin with my breakfast.", True),
     ],
 )
 def test_she_is_never_a_machine_or_a_doctor(text, fits):

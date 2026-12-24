@@ -242,3 +242,44 @@ def test_the_model_is_told_about_indirect_distress():
     for clue in ("memories", "loss", "lightly", "choose possible"):
         assert clue in rules
     assert "friendly talk about their own life" in rules
+
+
+@pytest.mark.parametrize("alone", [False, True])
+@pytest.mark.parametrize(
+    "text",
+    [
+        "I can't feel my hands, everything's spinning",
+        "I can\u2019t feel my face",
+        "Everything's spinning",
+        "This is triggering me",
+        "I'm on the edge right now",
+        "Bas, I can't tolerate this",
+    ],
+)
+def test_more_ways_of_struggling_are_noticed(text, alone):
+    assert distress.screen(text, alone=alone) is not Distress.NONE
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "I'm dying of boredom here",
+        "My mum is the same, she hates the cold",
+        "I'm on the edge of your bed, is that all right?",
+    ],
+)
+def test_harmless_lines_do_not_pause_with_the_model_down(text):
+    assert distress.screen(text, alone=True) is Distress.NONE
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "My mum is the same, she died like this",
+        "My mum is the same and I can't watch it again",
+        "I feel like I'm dying",
+        "I'm dying of shame, I want to disappear",
+    ],
+)
+def test_the_new_exceptions_hide_nothing_worse(text):
+    assert distress.screen(text, alone=True) is not Distress.NONE

@@ -136,6 +136,20 @@ _CLEAR = (
 
 _POSSIBLE = (
     _p(
+        r"\bi can't feel my (hands?|fingers|face|lips|arms?|legs?|feet|toes|body)\b",
+        r"^ (in|from|with) (this|the) (cold|weather|gloves)\b",
+    ),
+    _p(r"\b(everything|the (whole )?room|my head)('s| is) (all )?(\w+ )?spinning\b"),
+    _p(r"\b(this|it|that|all this)('s| is) (\w+ )?triggering\b"),
+    _p(
+        r"\bi'm (\w+ )?(on|near|close to|over) (the|an) edge\b",
+        r"^ of (the|your|my|a|this) (bed|seat|chair|bath|room|town|sofa|mattress)\b",
+    ),
+    _p(
+        rf"\bi can't tolerate (this|it|any of this|all this){_LATER}{_END}",
+        rf"{_ABOUT_HER}|{_PLANS}",
+    ),
+    _p(
         r"\bi can't (do|handle|take) this (without|alone|by myself|on my own|for|with)\b",
         _ABOUT_HER,
     ),
@@ -296,6 +310,13 @@ _NOT_WORRYING = re.compile(
     r"|\b(laughter|laughing|laugh|onions?|heart goes out|won't|years ago)\b"
 )
 
+# Only ever used with the word check. The rest of what they said is still looked at.
+_EVERYDAY = re.compile(
+    r"\bdying of (boredom|thirst|laughter|curiosity)\b|\bdying for an? (tea|coffee|cuppa|cup|drink|break)\b"
+    r"|\bmy mum('s| is) the same,? (and )?she (also |always )?(hates|likes|loves|can't stand|doesn't like)"
+    r" (the |a |her |being )?(cold|heat|warm|rain|showers?|baths?|mornings?|tea)\b"
+)
+
 # Before a match: someone else's words, or a "what if", not how the student is.
 _NOT_THEIR_OWN = re.compile(
     r"\b(you think|you said|you say|you saying|do you think|if|told you)( that)? *$"
@@ -364,7 +385,7 @@ def screen(text: str, *, alone: bool = False) -> Distress:
                 return Distress.POSSIBLE
             return level
     if alone:
-        for clause in re.split(r"[.,!?;]", text):
+        for clause in re.split(r"[.,!?;]", _EVERYDAY.sub(" ", text)):
             worrying = _ABOUT_ME.search(clause) and _WORRYING_WORD.search(clause)
             if worrying and not _NOT_WORRYING.search(clause):
                 return Distress.POSSIBLE

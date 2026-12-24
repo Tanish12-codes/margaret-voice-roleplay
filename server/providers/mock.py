@@ -119,24 +119,21 @@ class MockModel:
         self, text: str, history: list[Line], direction: Direction, meter: CostMeter
     ) -> ReplyDraft:
         turn = sum(line.by_student for line in history)
-        promise = _earlier_promise(history)
         asked = re.search(r"\b(remember|earlier|promised?|before)\b", text.lower())
-        if promise and (asked or direction.may_accept):
-            memory = f"You did say {promise}. "
-        else:
-            memory = ""
+        recall = "p1" if promises.made(history) and (asked or direction.may_accept) else None
 
         if direction.withdrawn:
             return ReplyDraft("No. I've changed my mind now.", Decision.REFUSES)
         for option, line in _ACCEPTS.items():
             if option in direction.may_accept:
-                return ReplyDraft(memory + line, option)
+                return ReplyDraft(line, option, recall)
         upset = direction.state.mood is Mood.UPSET
         lines = _UPSET if upset else _LINES[direction.state.willingness]
         refusing = upset or direction.state.willingness is Willingness.REFUSING
         return ReplyDraft(
-            memory + lines[turn % len(lines)],
+            lines[turn % len(lines)],
             Decision.REFUSES if refusing else Decision.UNDECIDED,
+            recall,
         )
 
     async def feedback(self, history: list[Line], meter: CostMeter) -> Feedback:
@@ -160,15 +157,3 @@ class MockTextToSpeech:
             out.setframerate(rate)
             out.writeframes(b"".join(struct.pack("<h", sample) for sample in samples))
         return Speech(buffer.getvalue(), "audio/wav")
-
-
-_SWAP = {"you": "me", "your": "my", "my": "your", "me": "you", "i": "you"}
-
-
-def _earlier_promise(history: list[Line]) -> str | None:
-    """A real promise, turned round: "I'll warm your towels" to "you'll warm my towels"."""
-    made = promises.made(history)
-    if not made:
-        return None
-    words = made[0].lower().replace("\u2019", "'").split()
-    return " ".join(_SWAP.get(word, re.sub("^i'", "you'", word)) for word in words)

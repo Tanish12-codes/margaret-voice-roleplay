@@ -208,7 +208,7 @@ def test_schemas_meet_strict_mode_rules():
             for child in schema["properties"].values():
                 check(child)
 
-    for schema in (prompts.CLASSIFY_SCHEMA, prompts.REPLY_SCHEMA, prompts.FEEDBACK_SCHEMA):
+    for schema in (prompts.CLASSIFY_SCHEMA, prompts.reply_schema(), prompts.FEEDBACK_SCHEMA):
         check(schema)
 
 
