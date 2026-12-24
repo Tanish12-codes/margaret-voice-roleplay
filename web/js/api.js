@@ -152,10 +152,14 @@ export function createApi({ transport = (...args) => fetch(...args) } = {}) {
     createSession: async (signal) =>
       parseReply(await request("/api/session", { method: "POST", signal })),
 
-    /** Pass either { text } or { audio: Blob }. */
-    async turn(sessionId, { text, audio }, signal) {
+    /**
+     * Pass either { text } or { audio: Blob }, with a turnId that is unique in
+     * the session. The server counts a turn once however often its ID arrives.
+     */
+    async turn(sessionId, { text, audio, turnId }, signal) {
       const form = new FormData();
       form.append("session_id", sessionId);
+      if (turnId) form.append("turn_id", turnId);
       if (audio) form.append("audio", audio, `turn.${extensionFor(audio.type)}`);
       else form.append("text", text);
       return parseReply(

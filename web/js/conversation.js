@@ -36,6 +36,8 @@ export function createConversation({ api, recorder, player, onChange }) {
   let inFlight = null;
   let held = false; // Is the talk control still being pressed?
   let nextId = 1;
+  let nextTurn = 1;
+  let unanswered = null; // The last turn sent, until a reply to it arrives.
 
   function patch(changes = {}) {
     model = { ...model, ...changes };
@@ -135,6 +137,7 @@ export function createConversation({ api, recorder, player, onChange }) {
   /** event is "retry" to replace a request that is still waiting. */
   async function submit(payload, event = "send") {
     if (!machine.send(event)) return;
+    unanswered = payload;
     const task = newRun();
     const entries = settledEntries();
     if (payload.text) entries.push(entry("student", payload.text, true));
@@ -153,7 +156,9 @@ export function createConversation({ api, recorder, player, onChange }) {
     try {
       const reply = await api.turn(model.sessionId, payload, task.signal);
       clearTimers();
-      if (!task.isStale()) await accept(reply, task);
+      if (task.isStale()) return;
+      unanswered = null;
+      await accept(reply, task);
     } catch (error) {
       clearTimers();
       if (!task.isStale()) turnFailed(error, payload);
@@ -188,11 +193,16 @@ export function createConversation({ api, recorder, player, onChange }) {
     }
   }
 
+  const newTurnId = () => String(nextTurn++);
+
   function sendText(text) {
     const trimmed = text.trim().slice(0, MAX_TEXT);
     if (!trimmed || model.arming) return false;
     if (machine.phase !== "ready") return false;
-    submit({ text: trimmed });
+    // A failed turn goes back in the box. Sent again unchanged, it is the same
+    // turn, because the server may have counted it before the reply was lost.
+    const same = unanswered?.text === trimmed;
+    submit(same ? unanswered : { text: trimmed, turnId: newTurnId() });
     return true;
   }
 
@@ -244,6 +254,7 @@ export function createConversation({ api, recorder, player, onChange }) {
     if (!machine.send("restart")) return;
     newRun();
     model = freshModel();
+    unanswered = null;
     patch();
   }
 
@@ -314,7 +325,7 @@ export function createConversation({ api, recorder, player, onChange }) {
       patch({ level: 0, notice: { text } });
       return;
     }
-    submit({ audio: take.blob });
+    submit({ audio: take.blob, turnId: newTurnId() });
   }
 
   /** The window lost focus. Speech the student may not know about is dropped. */

@@ -207,6 +207,8 @@ export function createFakeTransport(params = new URLSearchParams()) {
     if (session.status === "paused_distress") return failure("session_paused");
     if (session.status === "ended") return failure("session_ended");
     // There is no speech recognition here, so a recording gets a sample line.
+    const turnId = form.get("turn_id");
+    if (turnId && turnId === session.lastTurn?.id) return session.lastTurn.response.clone();
     const text = form.has("audio")
       ? SPOKEN[session.spoken++ % SPOKEN.length]
       : String(form.get("text") ?? "");
@@ -225,7 +227,9 @@ export function createFakeTransport(params = new URLSearchParams()) {
       if (code === "session_not_found") sessions.delete(session.id);
       return failure(code);
     }
-    return takeTurn(session, text);
+    const response = takeTurn(session, text);
+    session.lastTurn = { id: turnId, response: response.clone() };
+    return response;
   }
 
   return async function fakeTransport(path, { body, signal } = {}) {
