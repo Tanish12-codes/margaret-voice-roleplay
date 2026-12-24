@@ -28,8 +28,9 @@ class Rejected(ProviderError):
 def client(timeout_s: float, transport: httpx.AsyncBaseTransport | None = None):
     return httpx.AsyncClient(
         timeout=httpx.Timeout(timeout_s, connect=min(3.0, timeout_s)),
-        # Long enough to last from hearing the student to speaking the reply.
-        limits=httpx.Limits(keepalive_expiry=15),
+        # Must outlast the gap between turns, while Margaret speaks and the student
+        # thinks and replies.
+        limits=httpx.Limits(keepalive_expiry=120),
         transport=transport,
     )
 

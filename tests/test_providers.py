@@ -408,3 +408,10 @@ def test_gemini_price_rise_applies_from_january():
 
 def test_unknown_model_is_never_priced_as_free():
     assert pricing.model("something-new", 1_000_000, 0) == 1.50
+
+
+def test_connections_are_kept_open_between_turns(monkeypatch):
+    made = {}
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **options: made.update(options))
+    client(8.0)
+    assert made["limits"].keepalive_expiry == 120

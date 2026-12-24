@@ -214,6 +214,24 @@ docker build -t margaret .
 docker run --rm -p 8000:8000 --env-file .env margaret
 ```
 
+## Scaling this up
+
+This is a prototype for one server. In order, the next steps would be:
+
+1. **Trainer review** of the scenario, distress wording and feedback, then a small
+   supervised pilot.
+2. **Faster replies:** stream Margaret's voice as it is made, and transcribe while the
+   student is still speaking. The distress check and the check on her words would
+   still finish before she speaks.
+3. **More than one server:** move sessions from memory to a shared store with
+   automatic expiry, so a restart does not end a session.
+4. **Accounts and privacy:** sign-in, consent, retention rules and a privacy review
+   before any transcript is stored.
+5. **More scenarios,** kept as reviewed data files rather than code.
+6. **Automatic quality checks:** a fixed set of conversations scoring distress,
+   consent, invented promises, speed and cost before each release.
+7. **Monitoring** of failures, slow turns and spending, with no student words in logs.
+
 ## Limitations
 
 - Sessions are lost when the server restarts or the page is reloaded. The browser
