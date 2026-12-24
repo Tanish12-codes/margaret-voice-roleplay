@@ -316,6 +316,9 @@ def test_agreeing_in_a_sentence_that_was_removed_does_not_count():
     assert approved == ReplyDraft("It is a cold morning.", Decision.UNDECIDED)
 
 
+LATER = said("It's a grey old morning.")
+
+
 def recall(text, choice, lines):
     draft = ReplyDraft(text, Decision.UNDECIDED, choice)
     return margaret.approve(draft, REFUSING, 0, lines).text
@@ -335,11 +338,11 @@ def recall(text, choice, lines):
     ],
 )
 def test_code_speaks_the_promise_she_chooses(promise, spoken):
-    assert recall("It's cold, dear.", "p1", said(promise)) == f"{spoken} It's cold, dear."
+    assert recall("It's cold, dear.", "p1", said(promise) + LATER) == f"{spoken} It's cold, dear."
 
 
 def test_a_recall_is_never_doubled_repeated_or_made_up():
-    lines = said("I'll warm your towels.")
+    lines = said("I'll warm your towels.") + LATER
     spoken = "You said you'd warm my towels."
     assert (
         recall("You promised to warm the towels. It's cold.", "p1", lines) == f"{spoken} It's cold."
@@ -354,9 +357,62 @@ def test_a_recall_is_never_doubled_repeated_or_made_up():
     assert recall("Oh yes.", "p1", asked) == f"{spoken} Oh yes."
 
 
+def test_a_promise_is_not_repeated_straight_back():
+    """Heard live: she answered an offer of tea with "You said you'd bring me tea"."""
+    lines = said("I'll bring you a cup of tea.")
+    assert recall("That would be nice.", "p1", lines) == "That would be nice."
+    assert prompts.reply_schema(lines)["properties"]["recall"]["enum"] == ["none"]
+
+
+def test_two_promises_in_one_breath_are_kept_apart():
+    """Heard live: taking back the tea lost the towels as well."""
+    lines = said("I'll warm your towels and bring you a cup of tea.")
+    assert promises.made(lines) == ["I'll warm your towels", "I'll bring you a cup of tea"]
+    lines += said("Sorry. I can't bring tea after all.", "What did I promise you?")
+    assert promises.made(lines) == ["I'll warm your towels"]
+    # Asked outright, code answers even if the model chose nothing to recall.
+    for choice in ("p1", "none", None):
+        assert recall("", choice, lines) == "You said you'd warm my towels."
+    assert recall("Not that I recall, dear.", "none", lines) == "You said you'd warm my towels."
+
+
+@pytest.mark.parametrize(
+    "whole",
+    [
+        "I'll keep you nice and warm in there",
+        "I'll get a towel and warm it",
+        "I'll come and sit with you",
+        "I'll bring tea and biscuits",
+        "I won't rush you and leave you cold",
+    ],
+)
+def test_one_promise_is_not_cut_in_two(whole):
+    assert promises.made(said(whole)) == [whole]
+
+
+def test_asked_what_was_promised_she_gives_all_of_it():
+    lines = said("I'll put the heater on and warm your towels.", "Do you remember what I promised?")
+    assert recall("", "p1", lines) == "You said you'd put the heater on and warm my towels."
+    nothing = said("Hello Margaret.", "What did I promise you?")
+    assert recall("Not that I recall, dear.", "none", nothing) == "Not that I recall, dear."
+
+
+@pytest.mark.parametrize(
+    ("text", "spoken"),
+    [
+        ("I'll sit, but only if the water's boiling.", "I'll sit, but only if the water's warm."),
+        ("I like a scalding hot shower.", "I like a warm shower."),
+        ("The water was boiling once, it hurt.", "The water was boiling once, it hurt."),
+        ("Is the kettle boiling water for tea?", "Is the kettle boiling water for tea?"),
+    ],
+)
+def test_she_never_asks_for_scalding_water(text, spoken):
+    assert approve(text).text == spoken
+
+
 def test_a_recall_keeps_to_the_word_limit():
     long = "I do like a quiet morning with the window open and the birds singing outside in the big old tree."
-    text = recall(f"It's cold. {long}", "p1", said("I'll warm your towels."))
+    text = recall(f"It's cold. {long}", "p1", said("I'll warm your towels.") + LATER)
     assert text == "You said you'd warm my towels. It's cold."
 
 
@@ -364,7 +420,7 @@ def test_the_prompt_offers_recall_only_when_there_is_something_to_recall():
     none = prompts.reply_system(REFUSING, CHAT)
     assert "promise" not in none.split("RIGHT NOW")[1].lower()
     assert prompts.reply_schema(CHAT)["properties"]["recall"]["enum"] == ["none"]
-    lines = said("I'll warm the towels.", "I can shut the door.")
+    lines = said("I'll warm the towels.", "I can shut the door.") + LATER
     some = prompts.reply_system(REFUSING, lines)
     assert "p1: I'll warm the towels" in some and "p2: I can shut the door" in some
     assert prompts.reply_schema(lines)["properties"]["recall"]["enum"] == ["none", "p1", "p2"]

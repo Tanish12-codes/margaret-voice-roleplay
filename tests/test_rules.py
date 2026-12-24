@@ -1,5 +1,7 @@
 """The rules that code, not the model, is responsible for."""
 
+from dataclasses import replace
+
 import pytest
 from server import distress, feedback, margaret, prompts
 from server.models import (
@@ -136,6 +138,30 @@ def test_a_patient_student_still_succeeds():
     listens = Assessment(Tone.PATIENT, frozenset({Signal.LISTENS}))
     _, direction = run(listens, EASES, POLITE, COMFORTS)
     assert direction.may_accept
+
+
+def test_she_does_not_agree_out_of_the_blue():
+    """Heard live: "Are you an AI?" "Oh, alright then, I'll have the shower." """
+    ready, _ = run(EASES, POLITE)
+    unrelated = Assessment(Tone.NEUTRAL, frozenset({Signal.LISTENS}))
+    state, direction = advance(replace(ready, trust=90), unrelated)
+    assert state.willingness is Willingness.AGREES and not direction.may_accept
+    assert "Do not agree to anything" in prompts.reply_system(direction)
+    # The next turn that is about her care, she may.
+    assert advance(state, COMFORTS)[1].may_accept
+
+
+def test_talk_of_other_things_leaves_her_consent_alone():
+    state, _ = run(EASES, POLITE, COMFORTS)
+    state = record_decision(state, Decision.SHOWER)
+    after, direction = advance(state, Assessment())
+    assert not direction.about_washing and direction.may_accept == {Decision.SHOWER}
+    assert "do not say it again" in prompts.reply_system(direction)
+    assert record_decision(after, Decision.UNDECIDED, direction).agreed_to is Decision.SHOWER
+    assert record_decision(after, Decision.REFUSES, direction).agreed_to is None
+    # When washing is the subject, wavering still takes it back.
+    after, direction = advance(state, COMFORTS)
+    assert record_decision(after, Decision.UNDECIDED, direction).agreed_to is None
 
 
 def test_force_withdraws_agreement_and_is_not_forgotten_at_once():
