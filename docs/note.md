@@ -19,7 +19,7 @@ This prototype is **not clinically validated** and **not reviewed by aged care t
 ## Limitations
 
 - Distress can be missed, so keep a trainer nearby. The word check alone caught 4 of 12 unseen lines.
-- Margaret may still recall a promise nobody made, if it is unusually worded.
+- Margaret may still mention a promise nobody made: the check stopped 28 of 30 unseen examples, which the developer wrote.
 - One scenario, in English, not tested with students. Accents and noise may cause errors.
 - Speech goes to Deepgram, Gemini and Groq, so use no real personal details.
 
