@@ -328,25 +328,26 @@ def approve(
     plain = text.replace("\u2019", "'")
     offered = just_offered(lines)
     in_words = agrees_to(text, offered)
+    recall = _recall(draft.recall, lines)
     if (
-        not text
+        not (text or recall)
         or (agrees and draft.decision not in direction.may_accept)
         or (in_words is not None and not in_words & direction.may_accept)
         or _WRONG_SCENE.search(plain)
         or _NEVER_SAYS.search(plain)
     ):
         return ReplyDraft(safe_line(direction, turn), Decision.REFUSES)
-    recall = _recall(draft.recall, lines)
     kept = [
         sentence
         for sentence in _SENTENCE_END.split(text)
-        if promises.supported(sentence, lines)
+        if sentence
+        and promises.supported(sentence, lines)
         and not (recall and promises.is_claim(sentence))  # Code says it instead.
     ]
     if not kept and not recall:
         return ReplyDraft(_MEMORY_SLIPS[turn // 2 % len(_MEMORY_SLIPS)], Decision.UNDECIDED)
     text = " ".join(kept)
-    if in_words and agrees_to(text, offered) is None:
+    if not kept or (in_words and agrees_to(text, offered) is None):
         # What she agreed with was never spoken, so she has not agreed.
         return ReplyDraft(_fit([recall, *kept] if recall else kept), Decision.UNDECIDED)
     text = _fit([recall, *kept]) if recall else text

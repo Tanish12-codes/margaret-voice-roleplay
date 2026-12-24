@@ -344,6 +344,7 @@ def test_a_recall_is_never_doubled_repeated_or_made_up():
     assert (
         recall("You promised to warm the towels. It's cold.", "p1", lines) == f"{spoken} It's cold."
     )
+    assert recall("", "p1", lines) == spoken
     for unknown in ("p2", "none", "", None, "warm the heater"):
         assert recall("It's cold.", unknown, lines) == "It's cold."
     lines += [Line(f"{spoken} It's cold.", by_student=False), *said("It is, isn't it?")]
