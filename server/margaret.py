@@ -7,8 +7,9 @@ from dataclasses import replace
 from server import promises
 from server.models import Decision, Direction, Line, Mood, ReplyDraft, Willingness
 
+# Starts with "Hello" because the voice said a leading "Oh," in a deep, male-sounding tone.
 OPENING = (
-    "Oh, hello dear. If you've come about the shower, I've already had one,"
+    "Hello, dear. If you've come about the shower, I've already had one,"
     " thank you. What day is it, anyway?"
 )
 WELCOME_BACK = "Hello again, dear. No hurry at all. Now, where were we?"
