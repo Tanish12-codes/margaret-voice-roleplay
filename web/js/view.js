@@ -1,6 +1,8 @@
 // Renders the conversation model into the page and turns input into actions.
 // All text goes in through textContent, never as HTML.
 
+import { shouldConfirmLeaving } from "./conversation.js";
+
 const VIEW_FOR = {
   start: "start",
   starting: "start",
@@ -57,6 +59,9 @@ function element(tag, className, text) {
   if (text !== undefined) node.textContent = text;
   return node;
 }
+
+// The browser words this prompt itself.
+const confirmLeaving = (event) => event.preventDefault();
 
 const capitalise = (word) => word[0].toUpperCase() + word.slice(1);
 const dollars = (value) => `US$${value.toFixed(4)}`;
@@ -270,6 +275,9 @@ export function createView() {
 
   function render(next) {
     model = next;
+    // Listening only when needed keeps the browser's back and forward cache working.
+    const guard = shouldConfirmLeaving(model) ? addEventListener : removeEventListener;
+    guard("beforeunload", confirmLeaving);
     const name = VIEW_FOR[model.phase];
     if (name === "start") renderStart();
     if (name === "conversation") renderConversation();

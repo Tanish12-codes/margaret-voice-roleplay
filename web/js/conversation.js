@@ -30,6 +30,15 @@ const freshModel = () => ({
   arming: false,
 });
 
+/**
+ * Leaving loses the session, so check first. Never on the distress screen, or
+ * while ending from it: nobody who is upset should be held on the page.
+ */
+export function shouldConfirmLeaving({ phase, wasPaused }) {
+  if (phase === "ending") return !wasPaused;
+  return ["ready", "listening", "thinking", "speaking"].includes(phase);
+}
+
 export function createConversation({ api, recorder, player, onChange }) {
   const machine = createMachine();
   let mic = { status: "unknown", message: "" }; // unknown | asking | ready | unavailable
