@@ -432,7 +432,8 @@ h1:focus {
   border-style: dashed;
 }
 
-.composer label {
+.composer label,
+.access label {
   display: block;
   margin-bottom: 0.25rem;
   font-size: 0.9rem;
@@ -443,8 +444,10 @@ h1:focus {
   gap: 0.6rem;
 }
 
-.composer input {
+.composer input,
+.access input {
   flex: 1;
+  width: 100%;
   min-width: 0;
   min-height: 3rem;
   padding: 0.5rem 0.9rem;

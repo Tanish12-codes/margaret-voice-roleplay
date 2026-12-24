@@ -8,10 +8,12 @@
 //   delay=8000        milliseconds before each reply (default 900)
 //   audio=tone        send a short generated sound in audio_b64
 //   audio=broken      send audio that cannot be decoded
+//   code=tea          ask for this access code before starting
+//   busy=1            refuse new sessions, as if too many had been started
 //   down=1            every request fails, as if the server were offline
 // Typed messages that force one outcome:
 //   !distress !ended !slow !stall !network !no_speech !bad_audio !provider_error
-//   !session_paused !session_ended !session_not_found
+//   !session_paused !session_ended !session_not_found !rate_limited !turn_limit
 //   !stall    never answers the first time, and answers when sent again
 //   !endfail  makes the next request for feedback fail
 
@@ -22,6 +24,9 @@ const STATUS_FOR = {
   session_not_found: 404,
   session_paused: 409,
   session_ended: 409,
+  access_code: 401,
+  rate_limited: 429,
+  turn_limit: 409,
 };
 
 const TONES = {
@@ -232,12 +237,15 @@ export function createFakeTransport(params = new URLSearchParams()) {
     return response;
   }
 
-  return async function fakeTransport(path, { body, signal } = {}) {
+  return async function fakeTransport(path, { body, headers, signal } = {}) {
     if (params.has("down")) throw new TypeError("Fake server is down");
     if (path === "/api/health") return json({ ok: true, mock: true });
     await wait(delay, signal);
 
     if (path === "/api/session") {
+      const wanted = params.get("code");
+      if (wanted && headers["X-Access-Code"] !== wanted) return failure("access_code");
+      if (params.has("busy")) return failure("rate_limited");
       const session = {
         id: crypto.randomUUID?.() ?? String(Math.random()),
         status: "active",

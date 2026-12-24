@@ -7,6 +7,8 @@ const TURN_ERRORS = {
   provider_error: "The speech service had a problem, so Margaret has not answered yet.",
   network: "The connection dropped before Margaret could answer. Check your internet, then try again.",
   timeout: "Margaret’s reply took too long to arrive.",
+  rate_limited: "Too many messages have been sent in a short time. Wait a minute, then try again.",
+  turn_limit: "This session has used all of its turns. End the conversation to see your feedback.",
   unexpected: "Something went wrong on our side, so Margaret has not answered yet.",
 };
 
@@ -21,7 +23,14 @@ const MIC_ERRORS = {
 
 // Nobody could check these turns for distress, so say what the check would have.
 const SUPPORT = "If you are finding this hard, stop and talk to your trainer.";
-const UNCHECKED = new Set(["provider_error", "network", "timeout", "unexpected"]);
+const UNCHECKED = new Set([
+  "provider_error",
+  "network",
+  "timeout",
+  "rate_limited",
+  "turn_limit",
+  "unexpected",
+]);
 
 export const turnError = (code) => {
   const known = Object.hasOwn(TURN_ERRORS, code) ? code : "unexpected";
@@ -38,6 +47,9 @@ export const NOTICES = {
   noVoice: "No voice is available in this browser. Please read Margaret’s words instead.",
   slowReply: "This reply is taking a long time. You can keep waiting, or send it again.",
   startFailed: "The session could not start. Check your connection, then try again.",
+  codeNeeded: "Enter the access code you were given, then start again.",
+  codeWrong: "That access code did not work. Check it, then try again.",
+  startLimited: "Too many sessions have been started in a short time. Wait a minute, then try again.",
   serverDown: "The practice server is not answering at the moment. You may not be able to start yet.",
   resumeFailed: "The role-play could not resume. Try again, or end the session.",
 };

@@ -224,7 +224,10 @@ export function createView() {
       $("mic-help"),
       mic.message || "No microphone? You can start anyway and type your side of the conversation.",
     );
-    renderNotice($("start-notice"), VIEW_FOR[phase] === "start" ? model.notice : null);
+    renderNotice($("start-notice"), model.notice);
+    const asked = $("access").hidden && model.codeNeeded;
+    setHidden($("access"), !model.codeNeeded);
+    if (asked) $("access-code").focus();
   }
 
   function renderConversation() {
@@ -344,7 +347,12 @@ export function createView() {
         if (event.currentTarget.getAttribute("aria-disabled") !== "true") handler();
       });
     click("allow-mic", () => actions.allowMic());
-    click("start", () => actions.begin());
+    const begin = () => actions.begin($("access-code").value);
+    click("start", begin);
+    $("access").addEventListener("submit", (event) => {
+      event.preventDefault();
+      begin();
+    });
     click("end", () => actions.finish());
     click("resume", () => actions.resume());
     click("trainer-end", () => actions.finish());

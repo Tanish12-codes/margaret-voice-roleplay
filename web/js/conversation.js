@@ -10,7 +10,7 @@ import { LOST, NOTICES, TRAINER_FALLBACK, micError, turnError } from "./copy.js"
 const SLOW_AFTER_MS = 10_000;
 const RETRY_AFTER_MS = 20_000;
 const MAX_TEXT = 1_000;
-const RETRYABLE = new Set(["provider_error", "network", "timeout", "unexpected"]);
+const RETRYABLE = new Set(["provider_error", "network", "timeout", "rate_limited", "unexpected"]);
 
 const freshModel = () => ({
   sessionId: null,
@@ -35,13 +35,14 @@ export function createConversation({ api, recorder, player, onChange }) {
   let run = 0; // Identifies the newest async operation. Older ones are ignored.
   let inFlight = null;
   let held = false; // Is the talk control still being pressed?
+  let codeNeeded = false; // Set once the server asks, and kept for the next session.
   let nextId = 1;
   let nextTurn = 1;
   let unanswered = null; // The last turn sent, until a reply to it arrives.
 
   function patch(changes = {}) {
     model = { ...model, ...changes };
-    onChange({ ...model, phase: machine.phase, mic });
+    onChange({ ...model, phase: machine.phase, mic, codeNeeded });
   }
 
   function newRun() {
@@ -119,18 +120,26 @@ export function createConversation({ api, recorder, player, onChange }) {
 
   // ---- Starting, sending, resuming, ending -------------------------------
 
-  async function begin() {
+  function startFailure(code, accessCode) {
+    if (code === "rate_limited") return NOTICES.startLimited;
+    if (code !== "access_code") return NOTICES.startFailed;
+    codeNeeded = true;
+    return accessCode ? NOTICES.codeWrong : NOTICES.codeNeeded;
+  }
+
+  async function begin(typedCode = "") {
+    const accessCode = typedCode.trim();
     if (!machine.send("begin")) return;
     player.unlock();
     const task = newRun();
     patch({ notice: null });
     try {
-      const reply = await api.createSession(task.signal);
+      const reply = await api.createSession({ accessCode, signal: task.signal });
       if (!task.isStale()) await accept(reply, task);
-    } catch {
+    } catch (error) {
       if (task.isStale()) return;
       machine.send("fail");
-      patch({ notice: { text: NOTICES.startFailed } });
+      patch({ notice: { text: startFailure(error.code, accessCode) } });
     }
   }
 
@@ -177,6 +186,16 @@ export function createConversation({ api, recorder, player, onChange }) {
         return;
       case "session_not_found":
         lose(error.code, base);
+        return;
+      case "turn_limit":
+        machine.send("fail");
+        patch({
+          ...base,
+          notice: {
+            text: turnError(error.code),
+            action: { label: "End and see feedback", run: finish },
+          },
+        });
         return;
       default: {
         machine.send("fail");

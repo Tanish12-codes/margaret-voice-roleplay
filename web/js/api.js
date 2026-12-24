@@ -13,6 +13,9 @@ const CONTRACT_CODES = new Set([
   "session_ended",
   "bad_audio",
   "provider_error",
+  "access_code",
+  "rate_limited",
+  "turn_limit",
 ]);
 
 const MOODS = ["calm", "wary", "upset", "warm"];
@@ -149,8 +152,12 @@ export function createApi({ transport = (...args) => fetch(...args) } = {}) {
   return {
     health: () => request("/api/health", { timeout: 8_000 }),
 
-    createSession: async (signal) =>
-      parseReply(await request("/api/session", { method: "POST", signal })),
+    async createSession({ accessCode = "", signal } = {}) {
+      // Headers carry plain characters only, so anything else cannot be right.
+      if (/[^\x20-\x7e]/.test(accessCode)) throw new ApiError("access_code");
+      const headers = accessCode ? { "X-Access-Code": accessCode } : {};
+      return parseReply(await request("/api/session", { method: "POST", headers, signal }));
+    },
 
     /**
      * Pass either { text } or { audio: Blob }, with a turnId that is unique in
