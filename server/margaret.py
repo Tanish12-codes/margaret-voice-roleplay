@@ -11,7 +11,8 @@ OPENING = (
     " thank you. What day is it, anyway?"
 )
 WELCOME_BACK = "Hello again, dear. No hurry at all. Now, where were we?"
-WELCOME_BACK_COOL = "Oh. It's you again. Well, what is it you wanted?"
+# Quieter if she was upset, but never cold: the student may just have been in tears.
+WELCOME_BACK_COOL = "Hello again. I'm still here. We can take it slowly."
 
 # True in every session. Given to the model with every reply it writes.
 SCENE = (

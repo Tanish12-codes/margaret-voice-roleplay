@@ -11,6 +11,7 @@ from server.config import Settings
 from server.distress import MESSAGES
 from server.errors import ContentBlocked, ProviderError
 from server.main import create_app
+from server.margaret import WELCOME_BACK
 from server.models import (
     AREAS,
     AreaFeedback,
@@ -219,10 +220,11 @@ def test_distress_pauses_until_resumed(api):
     assert api.turn(sid, "Hello again.").status_code == 200
 
 
-def test_margaret_is_cool_on_return_if_she_was_upset(api):
+def test_margaret_is_quieter_but_never_cold_on_return_if_she_was_upset(api):
     sid = api.start()
     api.say(sid, *FORCEFUL[:2], "I'm having a panic attack.")
-    assert "It's you again" in api.resume(sid).json()["reply_text"]
+    back = api.resume(sid).json()["reply_text"]
+    assert back != WELCOME_BACK and "slowly" in back
 
 
 def test_paused_session_can_end(api):
