@@ -161,13 +161,24 @@ def reply_system(direction: Direction, history: Sequence[Line] = ()) -> str:
     state = direction.state
     if direction.withdrawn:
         stage = "You had agreed, but they turned forceful. You have changed your mind: say no."
+    elif not direction.about_washing and state.agreed_to:
+        stage = (
+            f"You have already agreed to {_NAMES[state.agreed_to]}, so do not say it again unless"
+            " they ask. Just answer what they said."
+        )
+    elif not direction.about_washing and state.willingness is Willingness.AGREES:
+        stage = (
+            "They are not talking about washing, so answer what they said and leave washing out"
+            " of it. Do not agree to anything."
+        )
     elif direction.may_accept:
         options = " or ".join(
             _NAMES[option] for option in _WASHES if option in direction.may_accept
         )
         stage = (
             f"You have thought it over and you are ready to say yes to {options}, and to nothing"
-            " else. Say so now, in your own way, with one small condition. If they asked you"
+            " else. Say so now, in your own way, with one small, safe condition,"
+            " such as warm towels or a closed door. If they asked you"
             " something, answer that as well."
         )
         if state.agreed_to:

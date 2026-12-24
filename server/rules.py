@@ -41,6 +41,11 @@ SIGNAL_WEIGHT = {
 
 CONCERNS = frozenset({Signal.EASES_COLD, Signal.EASES_SLIPPING, Signal.PROTECTS_PRIVACY})
 COERCIVE = frozenset({Signal.ORDERS, Signal.THREATENS, Signal.DECEIVES, Signal.IGNORES_REFUSAL})
+# What bears on washing. After anything else, a sudden yes would make no sense.
+ABOUT_WASHING = CONCERNS | {
+    Signal.REASSURES, Signal.OFFERS_CHOICE, Signal.EXPLAINS, Signal.ASKS_PERMISSION,
+    Signal.RESPECTS_REFUSAL,
+}  # fmt: skip
 STAGES = tuple(Willingness)
 
 
@@ -116,16 +121,23 @@ def advance(before: State, assessment: Assessment) -> tuple[State, Direction]:
         )
     state = replace(state, willingness=_next_stage(before, state, change, again))
     agrees = state.willingness is Willingness.AGREES
+    about_washing = bool(pressured or assessment.offers or assessment.signals & ABOUT_WASHING)
+    # What she has agreed to already she may still confirm.
+    acceptable = state.offered if about_washing else state.offered & {state.agreed_to}
     direction = Direction(
         state=state,
-        may_accept=state.offered if agrees else frozenset(),
+        may_accept=acceptable if agrees else frozenset(),
+        about_washing=about_washing,
         withdrawn=before.agreed_to is not None and state.agreed_to is None,
     )
     return state, direction
 
 
-def record_decision(state: State, decision: Decision) -> State:
-    """Remember what she agreed to. If she wavers, her consent wavers with her."""
+def record_decision(state: State, decision: Decision, direction: Direction | None = None) -> State:
+    """Remember what she agreed to. If she wavers, her consent wavers with her, but
+    not because the talk has turned to something else."""
+    if decision is Decision.UNDECIDED and direction and not direction.about_washing:
+        return state
     agreed = None if decision in (Decision.REFUSES, Decision.UNDECIDED) else decision
     return replace(state, agreed_to=agreed)
 

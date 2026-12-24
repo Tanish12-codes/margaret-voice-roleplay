@@ -242,9 +242,29 @@ def _in_line(text: str) -> Iterator[str]:
             refuses = marker[0] in ("i won't", "i will not") or kind != act
             if refuses and not _KIND_NOT.search(kind):
                 continue
-            promise = text[start:stop].strip()
-            if not _taken_back(promise, text[stop:]):
-                yield promise
+            for promise in _one_by_one(text[start:stop].strip()):
+                if not _taken_back(promise, text[stop:]):
+                    yield promise
+
+
+# "I'll warm the towels and bring you tea" is two promises, so one can be taken back.
+_SECOND_ACT = re.compile(
+    r"(?<!\bnice)(?<!\bsafe)(?<!\bgood)(?<!\bcome)(?<!\bgo)(?<!\btry) and (?:then |also |I'll |i'll )*(?="
+    r"(?:bring|fetch|get|find|make|warm|put|turn|close|shut|open|help|hold|sit|stay|keep|call|ring|give|check"
+    r"|wait|cover|read)\b \w)"
+)
+
+
+def _one_by_one(promise: str) -> Iterator[str]:
+    marker = _MARKER.match(_plain(promise))[0]
+    refuses = marker in ("i won't", "i will not")
+    if refuses or re.search(r"\b(it|them|those)\b", _plain(promise)):
+        yield promise  # "Get a towel and warm it" makes no sense cut in two.
+        return
+    first, *others = _SECOND_ACT.split(promise)
+    yield first
+    for other in others:
+        yield f"{promise[: len(marker)]} {other}"
 
 
 def _taken_back(promise: str, text: str) -> bool:
@@ -258,7 +278,7 @@ def _taken_back(promise: str, text: str) -> bool:
 
 
 def made(lines: Sequence[Line]) -> list[str]:
-    """The student's promises and offers that still stand, in their exact words."""
+    """The student's promises and offers that still stand, in their own words."""
     standing: list[str] = []
     for line in lines:
         if not line.by_student or (line.assessment and is_coercive(line.assessment)):
@@ -289,7 +309,7 @@ def supported(sentence: str, lines: Sequence[Line]) -> bool:
     )
     promises = made(lines)
     # A promise may lean on the rest of its line: "It's cold, so I'll warm it."
-    around = [text for text in student if any(promise in text for promise in promises)]
+    around = [text for text in student if not set(_in_line(text)).isdisjoint(promises)]
     promised = _all_words([*promises, *around])
     if _DENIES.search(plain) and not plain.endswith("?"):
         return not details or not details <= promised
@@ -344,8 +364,33 @@ MAX_RECALL_WORDS = 15
 
 
 def ids(lines: Sequence[Line]) -> dict[str, str]:
-    """The standing promises by the short names the model may choose from."""
-    return {f"p{number}": promise for number, promise in enumerate(made(lines), 1)}
+    """The standing promises by the short names the model may choose from. One made
+    just now is left out: saying it straight back would sound like a machine."""
+    earlier = made(lines[:-1]) if lines and lines[-1].by_student else made(lines)
+    standing = [promise for promise in made(lines) if promise in earlier]
+    return {f"p{number}": promise for number, promise in enumerate(standing, 1)}
+
+
+def all_in_her_words(promises: Sequence[str]) -> str:
+    """As many as fit, joined when they start alike: "You said you'd ... and ..." """
+    said = ""
+    for spoken in filter(None, map(in_her_words, promises)):
+        lead = next(lead for lead in _TURNED.values() if spoken.startswith(f"{lead} "))
+        if said and said.rsplit(". ", 1)[-1].startswith(f"{lead} "):
+            longer = f"{said[:-1]} and {spoken[len(lead) + 1 :]}"
+        else:
+            longer = f"{said} {spoken}".strip()
+        if len(longer.split()) > MAX_RECALL_WORDS + 5:
+            break
+        said = longer
+    return said
+
+
+def was_said(promise: str, by_her: str) -> bool:
+    """Has she already brought this one up?"""
+    spoken = in_her_words(promise)
+    lead = next((lead for lead in _TURNED.values() if spoken.startswith(f"{lead} ")), "")
+    return bool(spoken) and spoken[len(lead) :].strip(" .") in by_her
 
 
 def in_her_words(promise: str) -> str:

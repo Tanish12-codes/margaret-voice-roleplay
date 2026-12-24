@@ -282,7 +282,7 @@ class RolePlayService:
                 draft = ReplyDraft("", Decision.REFUSES)
         said = [*session.lines, Line(text, by_student=True, assessment=assessment)]
         approved = margaret.approve(draft, direction, turn, said)
-        return approved.text, rules.record_decision(state, approved.decision)
+        return approved.text, rules.record_decision(state, approved.decision, direction)
 
     async def _feedback(self, session: Session) -> Feedback:
         if feedback.is_too_short(session.lines):

@@ -301,20 +301,46 @@ def _fit(sentences: Sequence[str]) -> str:
     return text
 
 
-# The student wants to know what they said, so it is worth saying twice.
+# The student wants to know what they promised, so code answers, whatever the model chose.
 _ASKS_WHAT_WAS_SAID = re.compile(
-    r"\bpromis|\bremember|\b(what|did) (did |have |had )?i (just )?(say|said|tell|told|offer)",
+    r"\b(what|did|have|had|remember)\b[^.!?]*\bi('d| had| have)?( \w+)? promised?\b"
+    r"|\b(what|remember)\b[^.!?]*\bi (just )?(say|said|tell|told|offer|offered)\b[^.!?]*"
+    r"(\b(do|bring|get|about)\b|\?)",
     re.IGNORECASE,
 )
 
 
 def _recall(choice: str | None, lines: Sequence[Line]) -> str:
-    """The promise the model chose, said by code. "" if there is none to say."""
-    spoken = promises.in_her_words(promises.ids(lines).get(choice or "", ""))
-    told = any(spoken in line.text for line in lines if not line.by_student)
-    if not spoken or _NEVER_SAYS.search(spoken):
-        return ""
-    return "" if told and not _ASKS_WHAT_WAS_SAID.search(lines[-1].text) else spoken
+    """What code says about promises: the one the model chose, or if the student is
+    asking, all that stand. "" if there is nothing to say."""
+    standing = promises.ids(lines)
+    if standing and _asks_what_was_said(lines):
+        spoken = promises.all_in_her_words(list(standing.values()))
+    else:
+        chosen = standing.get(choice or "", "")
+        if any(promises.was_said(chosen, x.text) for x in lines if not x.by_student):
+            return ""
+        spoken = promises.in_her_words(chosen)
+    return "" if _NEVER_SAYS.search(spoken) else spoken
+
+
+def _asks_what_was_said(lines: Sequence[Line]) -> bool:
+    return bool(lines) and bool(_ASKS_WHAT_WAS_SAID.search(lines[-1].text))
+
+
+# Scalding water would hurt her, so she only ever asks for it warm.
+_SCALDING = re.compile(r"\b(boiling|scalding)( hot)?\b", re.IGNORECASE)
+_BATH_WATER = re.compile(r"\b(water|shower|bath|basin)\b", re.IGNORECASE)
+_NOT_NOW = re.compile(r"\b(was|were|kettle|tea|not|never)\b|n't\b", re.IGNORECASE)
+
+
+def _safe_heat(text: str) -> str:
+    return " ".join(
+        _SCALDING.sub("warm", sentence)
+        if _BATH_WATER.search(sentence) and not _NOT_NOW.search(sentence)
+        else sentence
+        for sentence in _SENTENCE_END.split(text)
+    )
 
 
 def approve(
@@ -329,7 +355,7 @@ def approve(
     must include the student's latest words, bear it out.
     """
     agrees = draft.decision not in (Decision.REFUSES, Decision.UNDECIDED)
-    text = clean(draft.text)
+    text = _safe_heat(clean(draft.text))
     plain = text.replace("\u2019", "'")
     offered = just_offered(lines)
     in_words = agrees_to(text, offered)
@@ -345,7 +371,9 @@ def approve(
     kept = [
         sentence
         for sentence in _SENTENCE_END.split(text)
+        # Asked what was promised, the model's "not that I recall" would contradict it.
         if sentence
+        and not (recall and draft.recall not in promises.ids(lines))
         and promises.supported(sentence, lines)
         and not (recall and promises.is_claim(sentence))  # Code says it instead.
     ]

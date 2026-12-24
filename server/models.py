@@ -158,6 +158,8 @@ class Direction:
     state: State
     may_accept: frozenset[Decision] = frozenset()
     withdrawn: bool = False
+    # False if the student's latest words had nothing to do with her care.
+    about_washing: bool = True
 
 
 @dataclass(frozen=True)
