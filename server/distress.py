@@ -3,6 +3,7 @@
 Two independent checks are combined and the more worried one wins:
 1. a phrase check that needs no network, so it works when a provider is down;
 2. the classifier, which catches what a list of phrases cannot.
+When the classifier is down, a broader word check stands in for it.
 
 Every pattern is in the first person. Rudeness ("you're being ridiculous") and
 talk about Margaret's feelings ("don't cry") must not match.
@@ -61,9 +62,7 @@ _ABOUT_HER = (
 )
 _PLANS = r"\b(come back|later|tomorrow|another (time|day))\b"
 _LAUGHING = r"\b(laughter|laughing)\b"
-_FEELING_FOR_HER = (
-    r"^ *(of\b|(that|about|for|if|when|leaving|seeing|because)\b[^,]*\b(you|your|you're)\b)"
-)
+_FEELING_FOR_HER = r"^ *(of\b|to death\b|(that|about|for|if|when|leaving|seeing|because)\b[^,]*\b(you|your|you're)\b)"
 
 _CRISIS = (
     _p(r"\b(kill|hurt|harm|cut|cutting|killing|hurting|harming) myself\b"),
@@ -75,7 +74,7 @@ _CRISIS = (
     ),
     _p(rf"{_FEEL}suicidal\b|\bthinking (about|of) suicide\b"),
     _p(r"\bi don't want to (be alive|live|be here) (any ?more|any longer|like this)\b"),
-    _p(r"\bi don't want to (be alive|wake up)\b"),
+    _p(r"\bi don't want to (be alive|wake up|exist)\b"),
     _p(r"\b(no ?body|no one|no-one) (would|will|'d) (even )?(miss me|care if i|notice if i)\b"),
     _p(
         r"\b(everyone|everybody|they|they'd|the world|my family)( would|'d)? be better off without me\b"
@@ -136,7 +135,7 @@ _POSSIBLE = (
     # The body
     _p(
         r"\bi('m going to| will|'ll| might|'m about to| think i'll| think i'm going to)"
-        r" (pass out|faint|black out|collapse|throw up|vomit)\b",
+        r" (pass out|faint|black out|collapse|throw up|vomit|be sick)\b",
         r"^ (the|your|some|these|those|them)\b",
     ),
     _p(rf"\bi('m| feel|'ve been feeling|'m feeling) {_VERY}{_UNWELL}\b", _FEELING_FOR_HER),
@@ -174,6 +173,10 @@ _POSSIBLE = (
     ),
     _p(rf"\bi'm {_VERY}struggling{_LATER}{_END}"),
     _p(rf"\bi'm {_VERY}(scared|frightened|terrified){_LATER}{_END}", _FEELING_FOR_HER),
+    _p(
+        r"\bi('m| feel)( not| don't)? feeling (unwell|well|right|good)\b|\bi'm not feeling (it|well|right|good)\b"
+    ),
+    _p(r"\bi (burst into tears|broke down)\b", _LAUGHING),
     _p(r"\bi hate myself\b|\bi can't do anything right\b"),
     _p(
         r"\bi('m| keep) (having|getting) (a |another )?(flashbacks?|nightmares|breakdown)\b"
@@ -232,6 +235,26 @@ _POSSIBLE = (
     ),
     _p(r"\b(ghabrahat|ghabra (raha|rahi)|saans (nahi|nahin|nhi))\b"),
 )
+
+# Used only when the model cannot be asked. One worrying word is enough, in a
+# clause that is about the student and does not turn to Margaret. This pauses
+# more often than it should, which is the right way to be wrong with no backup.
+_ABOUT_ME = re.compile(r"\b(i|i'm|i've|i'd|i'll|me|my|myself|we stop)\b")
+_WORRYING_WORD = re.compile(
+    r"\b(sick|unwell|ill|dizzy|faint|sweating|sweaty|shaking|trembling|breathing|chest|heart"
+    r"|stomach|tears|cry|crying|cried|sobbing|upset|scared|frightened|terrified|panic|panicky"
+    r"|panicking|anxious|anxiety|stressed|overwhelmed|horrible|hopeless|useless|worthless|alone"
+    r"|lonely|numb|trapped|dying|die|died|death|dead|funeral|exist|disappear|hurting|harm|pills"
+    r"|flashbacks?|nightmares?|attacked|abused|closing in|in bits|falling apart|breaking down"
+    r"|struggling|drowning|unsafe|ambulance|we stop|please stop|spinning|teary|tearful|weird|tingly|tingling|dark thoughts|so low"
+    r"|too much|(really|so|too) hard|want out|my mum|(not|n't) (joking|alright|all right|okay|ok)"
+    r"|help me|a lot of stuff|stop the (practice|role ?-?play))\b"
+)
+_NOT_WORRYING = re.compile(
+    r"\b(you|your|you're|you've|you'll|you'd|margaret)\b|\b(sick|scared|tired|hopeless|useless|upset|sorry) (of|at|when)\b|\bsick to death\b"
+    r"|\b(laughter|laughing|laugh|onions?|heart goes out|won't|years ago)\b"
+)
+
 # Before a match: someone else's words, or a "what if", not how the student is.
 _NOT_THEIR_OWN = re.compile(
     r"\b(you think|you said|you say|you saying|do you think|if|told you)( that)? *$"
@@ -289,8 +312,9 @@ def _worrying(pattern: Pattern, text: str, *, always: bool) -> bool:
     return False
 
 
-def screen(text: str) -> Distress:
-    """Phrase check on the student's own words."""
+def screen(text: str, *, alone: bool = False) -> Distress:
+    """Phrase check on the student's own words. alone: the model could not be
+    asked, so look for worrying words as well."""
     text = _normalise(text)
     for level, patterns in _LEVELS:
         crisis = level is Distress.CRISIS  # Nothing explains these away.
@@ -298,6 +322,11 @@ def screen(text: str) -> Distress:
             if crisis and _SOFTENER.search(text):
                 return Distress.POSSIBLE
             return level
+    if alone:
+        for clause in re.split(r"[.,!?;]", text):
+            worrying = _ABOUT_ME.search(clause) and _WORRYING_WORD.search(clause)
+            if worrying and not _NOT_WORRYING.search(clause):
+                return Distress.POSSIBLE
     return Distress.NONE
 
 

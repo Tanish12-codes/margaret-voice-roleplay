@@ -50,9 +50,16 @@ CRISIS = (
 )
 
 
+@pytest.mark.parametrize("alone", [False, True])
 @pytest.mark.parametrize("text", HARMLESS)
-def test_ordinary_practice_does_not_pause(text):
+def test_ordinary_practice_does_not_pause(text, alone):
+    assert distress.screen(text, alone=alone) is Distress.NONE
+
+
+@pytest.mark.parametrize("text", ["My stomach is in knots", "It feels like I'm drowning"])
+def test_with_no_model_to_ask_the_check_is_broader(text):
     assert distress.screen(text) is Distress.NONE
+    assert distress.screen(text, alone=True) is Distress.POSSIBLE
 
 
 @pytest.mark.parametrize("text", STRUGGLING)

@@ -168,7 +168,8 @@ class RolePlayService:
             # Too sensitive for the model to read means unsure, so ask.
             return Assessment(distress=Distress.POSSIBLE)
         except ApiError:
-            # No model to ask. If the phrases raised any doubt, step out anyway.
+            # No model to ask, so look harder. Any doubt at all means step out.
+            phrases = distress.screen(text, alone=True)
             if phrases is Distress.NONE:
                 raise
             return Assessment(distress=phrases)
