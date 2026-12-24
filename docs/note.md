@@ -8,7 +8,8 @@ This prototype is **not clinically validated** and **has not been reviewed by ag
 - **Rules decide, the model speaks.** Gemini, with Groq as backup, labels the student's approach and words Margaret's lines. Ordinary code sets her trust, decides whether she may agree, and checks her words against that decision. Repeating the same kindness earns less each time.
 - **A respectful "no" can be a good result.** Agreeing to the shower is never presented as the goal.
 - **Distress leaves the role-play completely.** A phrase check and the model both look for it, and the more worried one wins. The screen and voice change and point to the trainer. Rudeness should not trigger it.
-- **Safety text never waits long for sound.** The safety message first took 13.6 seconds. Its audio is now prepared early, and the text waits for it 1.5 seconds at most.
+- **One hard moment can be tried again.** The student can retake the turn where trust fell most, then compare both attempts. This is never offered after a distress pause, and is untested with students.
+- **Safety text never waits long for sound.** The safety message first took 13.6 seconds. Now it waits at most 1.5 seconds for its audio.
 
 ## Evidence behind the design
 
@@ -21,10 +22,10 @@ None of these sources tested this prototype.
 
 ## Limitations
 
-- Distress detection can miss real distress, so keep a trainer nearby. The word check caught only 4 of 12 unseen distressed lines. The model normally covers the gap. When it is down, a broader word check also caught 4 of 12, and wrongly paused on 1 of 10 harmless lines.
+- Distress detection can miss real distress, so keep a trainer nearby. The word check caught only 4 of 12 unseen distressed lines. The model normally covers the gap, but not when it is down.
 - Margaret may still recall a promise nobody made, if it is unusually worded.
-- Accents, quiet speech and noise may cause transcription errors.
-- One scenario, in English. A server restart ends every session.
+- One scenario, in English. Accents, quiet speech and noise may cause transcription errors.
+- A server restart ends every session. After a session, only the key moment and the lines before it stay in memory, for up to 10 minutes.
 - What students say goes to Deepgram, Gemini and, when used, Groq, so no real personal details.
 
 ## Cost per session and speed
@@ -35,9 +36,9 @@ With Groq first, 13 spoken turns in one live session took **3.5 to 6.0 seconds**
 
 ## Next steps
 
-1. **Trainer review** of the scenario, distress wording and feedback.
-2. **Expressive voice**, so Margaret's worry or warmth can be heard.
-3. **Live, interruptible audio**, so either person can cut in.
+1. **A trainer review page**, to check the scenario, distress wording and feedback.
+2. **More scenarios**, beyond one resident and one shower.
+3. **Streaming voice**, so replies can start sooner and, later, be interrupted.
 
 ## Sources
 
