@@ -19,6 +19,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from server.api import router
 from server.config import Settings
 from server.errors import ApiError, BadAudio, SessionNotFound
+from server.limits import Gate
 from server.providers import Providers, create_providers
 from server.service import RolePlayService
 from server.sessions import SessionStore
@@ -39,7 +40,7 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-        log.info("starting mock=%s", settings.mock)
+        log.info("starting mock=%s %s", settings.mock, settings.summary())
         if missing := settings.missing_keys():
             log.warning("missing keys: %s (set MOCK=1 to run without)", ", ".join(missing))
         yield
@@ -48,8 +49,11 @@ def create_app(
     app = FastAPI(title="Margaret voice role-play", lifespan=lifespan)
     app.state.settings = settings
     app.state.service = RolePlayService(
-        providers, SessionStore(settings.session_ttl_minutes * 60, settings.max_sessions)
+        providers,
+        SessionStore(settings.session_ttl_minutes * 60, settings.max_sessions),
+        settings.turns_per_session,
     )
+    app.state.gate = Gate(settings)
     _limit_uploads(app, int(settings.max_audio_mb * 1024 * 1024))
     _handle_errors(app)
     app.include_router(router)
@@ -63,6 +67,10 @@ def create_app(
 def _configure_logging(level: str) -> None:
     logging.basicConfig(format="%(asctime)s %(levelname)s %(name)s %(message)s")
     log.setLevel(level.upper())
+
+
+class _TooLarge(Exception):
+    """Raised while reading a body, to stop the app reading any more of it."""
 
 
 class Guard:
@@ -79,16 +87,27 @@ class Guard:
         if scope["type"] != "http":
             await self._app(scope, receive, send)
             return
+        too_long = _error(BadAudio("That recording is too long.", status=413))
         length = Headers(scope=scope).get("content-length", "")
         if length.isdigit() and int(length) > self._max_bytes:
-            too_long = BadAudio("That recording is too long.", status=413)
-            await _error(too_long)(scope, receive, send)
+            await too_long(scope, receive, send)
             return
 
-        started = False
+        started, received = False, 0
+
+        async def receive_counted() -> Message:
+            # The length above is optional, so count what really arrives.
+            nonlocal received
+            message = await receive()
+            received += len(message.get("body", b""))
+            if received > self._max_bytes:
+                raise _TooLarge()
+            return message
 
         async def send_marked(message: Message) -> None:
             nonlocal started
+            if received > self._max_bytes:
+                return  # The framework reports a body it could not read as a 400.
             if message["type"] == "http.response.start":
                 started = True
                 if scope["path"].startswith("/api"):
@@ -96,7 +115,9 @@ class Guard:
             await send(message)
 
         try:
-            await self._app(scope, receive, send_marked)
+            await self._app(scope, receive_counted, send_marked)
+        except _TooLarge:
+            pass
         except Exception as error:  # noqa: BLE001 - last line of defence
             # Handled here rather than by the server, whose traceback would
             # include the message, and so possibly what a student said.
@@ -105,6 +126,9 @@ class Guard:
             log.error("%s crashed type=%s at=%s", scope["path"], type(error).__name__, place)
             if not started:
                 await _error(ApiError())(scope, receive, send)
+            return
+        if received > self._max_bytes and not started:
+            await too_long(scope, receive, send)
 
 
 def _limit_uploads(app: FastAPI, max_bytes: int) -> None:

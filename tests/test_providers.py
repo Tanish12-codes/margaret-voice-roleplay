@@ -277,7 +277,7 @@ def transcribe(fake, meter=None, audio=b"sound"):
 def test_transcribe():
     fake, meter = Fake(heard("Hello Margaret.")), CostMeter()
     assert transcribe(fake, meter) == "Hello Margaret."
-    assert meter.usd == pytest.approx(0.00043)
+    assert meter.usd == pytest.approx(0.00056)  # with key terms
     request = fake.requests[0]
     assert request.url.path == "/v1/listen" and request.content == b"sound"
     assert request.headers["authorization"] == "Token d-key"
@@ -391,7 +391,7 @@ def test_env_file_keys_beat_the_terminal_but_other_settings_do_not(tmp_path, mon
     monkeypatch.setenv("MOCK", "1")
     local = Settings(_env_file=env)
     assert local.gemini_api_key.get_secret_value() == "from-file"
-    assert local.groq_api_key.get_secret_value() == "terminal-groq-key"  # blank in the file
+    assert local.groq_api_key.get_secret_value() == ""  # blank in the file, and that counts
     assert local.mock is True
     hosted = Settings(_env_file=None)
     assert hosted.gemini_api_key.get_secret_value() == "old-terminal-key"

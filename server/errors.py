@@ -48,5 +48,23 @@ class ProviderError(ApiError):
     default = "A speech or language service is not responding. Please try again."
 
 
+class AccessCodeNeeded(ApiError):
+    status = 401
+    code = "access_code"
+    default = "Please enter the access code you were given."
+
+
+class RateLimited(ApiError):
+    status = 429
+    code = "rate_limited"
+    default = "There have been too many requests from here. Please wait a minute and try again."
+
+
+class TurnLimit(ApiError):
+    status = 409
+    code = "turn_limit"
+    default = "This session has reached its last turn. End it to see your feedback."
+
+
 class ContentBlocked(Exception):
     """The model declined to answer. Handled by the service, never shown."""

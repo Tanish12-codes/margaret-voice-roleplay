@@ -16,7 +16,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, replace
 
 from server import distress, feedback, margaret, rules
-from server.errors import ApiError, ContentBlocked, NoSpeech
+from server.errors import ApiError, ContentBlocked, NoSpeech, TurnLimit
 from server.models import (
     Assessment,
     CostMeter,
@@ -58,7 +58,8 @@ class Outcome:
 
 
 class RolePlayService:
-    def __init__(self, providers: Providers, store: SessionStore):
+    def __init__(self, providers: Providers, store: SessionStore, turns_per_session: int = 0):
+        self._turns_per_session = turns_per_session
         self._providers = providers
         self._store = store
         # Audio for our own fixed lines only, never anything a student said or a
@@ -88,11 +89,20 @@ class RolePlayService:
         )
 
     async def turn(
-        self, session_id: str, *, audio: bytes | None = None, mime: str = "", text: str = ""
+        self,
+        session_id: str,
+        *,
+        audio: bytes | None = None,
+        mime: str = "",
+        text: str = "",
+        turn_id: str = "",
     ) -> Outcome:
         session = self._store.get(session_id)
         async with session.lock:
+            if turn_id and session.last_turn and session.last_turn[0] == turn_id:
+                return session.last_turn[1]  # Its reply was lost. It must not count twice.
             session.require_active()
+            self._require_turns_left(session, text)
             timings = Timings()
             with _timed(timings, "total"):
                 if audio is not None:
@@ -117,7 +127,16 @@ class RolePlayService:
                         Line(text, by_student=True, assessment=assessment),
                         Line(reply, by_student=False),
                     ]
-            return self._finish("turn", Outcome(session, reply, speaker, speech, timings, text))
+            outcome = Outcome(session, reply, speaker, speech, timings, text)
+            session.last_turn = (turn_id, outcome)
+            return self._finish("turn", outcome)
+
+    def _require_turns_left(self, session: Session, text: str) -> None:
+        used = len(feedback.student_lines(session.lines))
+        over = self._turns_per_session and used >= self._turns_per_session
+        # Someone typing that they are struggling is always answered.
+        if over and distress.screen(text) is Distress.NONE:
+            raise TurnLimit()
 
     async def resume(self, session_id: str) -> Outcome:
         session = self._store.get(session_id)
@@ -151,6 +170,7 @@ class RolePlayService:
                 )  # fmt: skip
                 # Only the feedback is needed from here on.
                 session.lines.clear()
+                session.last_turn = None
             return session, session.feedback
 
     async def _assess(self, session: Session, text: str) -> Assessment:

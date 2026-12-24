@@ -1,4 +1,5 @@
-"""List prices in US dollars, checked against the official pages on 23 December 2026.
+"""List prices in US dollars, checked against the official pages on 23 December 2026
+(Deepgram again on 24 December).
 
 https://aistudio.google.com/docs/pricing, https://console.groq.com/docs/models
 and https://deepgram.com/pricing
@@ -9,7 +10,8 @@ from datetime import UTC, date, datetime
 
 log = logging.getLogger("margaret")
 
-DEEPGRAM_STT_PER_MINUTE = 0.0043  # Nova-3, one language, pre-recorded
+# Nova-3, one language, pre-recorded, plus the key terms deepgram.py always sends.
+DEEPGRAM_STT_PER_MINUTE = 0.0043 + 0.0013
 DEEPGRAM_TTS_PER_1K_CHARS = 0.030  # Aura-2
 
 # Per million tokens: (first day it applies, input, output including thinking).
