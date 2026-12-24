@@ -124,16 +124,15 @@ class RolePlayService:
         async with session.lock:
             session.require_not_ended()
             timings = Timings()
+            line = margaret.welcome_back(session.state.mood)
             with _timed(timings, "total"):
                 if session.status is Status.PAUSED:
                     session.status = Status.ACTIVE
-                    session.lines.append(Line(margaret.WELCOME_BACK, by_student=False))
-                speech = await self._speak(
-                    session, margaret.WELCOME_BACK, Speaker.MARGARET, timings, fixed=True
-                )
+                    session.lines.append(Line(line, by_student=False))
+                speech = await self._speak(session, line, Speaker.MARGARET, timings, fixed=True)
             return self._finish(
                 "resume",
-                Outcome(session, margaret.WELCOME_BACK, Speaker.MARGARET, speech, timings),
+                Outcome(session, line, Speaker.MARGARET, speech, timings),
             )
 
     async def end(self, session_id: str) -> tuple[Session, Feedback]:

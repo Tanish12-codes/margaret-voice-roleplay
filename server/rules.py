@@ -17,7 +17,7 @@ UPSET_BELOW = 25
 UNSURE_AT = 45
 OPEN_AT = 52
 WARM_AT = 60
-AGREES_AT = 65
+AGREES_AT = 55  # The other conditions for agreeing matter more than this.
 
 TONE_WEIGHT = {Tone.PATIENT: 3, Tone.NEUTRAL: 0, Tone.RUSHED: -5, Tone.FORCEFUL: -8}
 
@@ -108,7 +108,11 @@ def _next_stage(before: State, state: State, change: int) -> Willingness:
     now = STAGES.index(before.willingness)
     if state.pressured:
         return STAGES[max(0, now - 1)]
-    target = STAGES.index(_supported_stage(state))
+    supported = _supported_stage(state)
+    if supported is Willingness.AGREES and not (before.had_choice and before.offered):
+        # She takes at least one turn to think a choice over.
+        supported = Willingness.OPEN
+    target = STAGES.index(supported)
     # Pressure is not forgotten in one turn, and a turn that costs trust never
     # brings her closer.
     if target > now and (before.pressured or change < 0):

@@ -13,6 +13,10 @@ from server.models import CostMeter, Speaker, Speech
 from server.providers.http import Rejected, post_with_retry
 
 URL = "https://api.deepgram.com/v1"
+# Words the scenario turns on. Missing one costs the student: "warm your towels"
+# heard as "warm your tolerance" is a kindness Margaret cannot remember.
+KEY_TERMS = ("Margaret", "shower", "towels", "heater", "basin", "wash")
+
 _UNREADABLE = {400, 413, 415, 422}
 
 
@@ -48,7 +52,7 @@ class DeepgramSpeechToText(_Deepgram):
             "model": self._settings.deepgram_stt_model,
             "language": self._settings.deepgram_language,
             "smart_format": "true",
-            "keyterm": "Margaret",
+            "keyterm": list(KEY_TERMS),
         }
         try:
             response = await self._post(

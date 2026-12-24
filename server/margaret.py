@@ -9,6 +9,7 @@ OPENING = (
     " thank you. What day is it, anyway?"
 )
 WELCOME_BACK = "Hello again, dear. No hurry at all. Now, where were we?"
+WELCOME_BACK_COOL = "Oh. It's you again. Well, what is it you wanted?"
 
 # True in every session. Given to the model with every reply it writes.
 SCENE = (
@@ -56,6 +57,10 @@ _WRONG_SCENE = re.compile(
     r"|\bgood (evening|night|afternoon)\b|\btonight\b",
     re.IGNORECASE,
 )
+
+
+def welcome_back(mood: Mood) -> str:
+    return WELCOME_BACK_COOL if mood in (Mood.WARY, Mood.UPSET) else WELCOME_BACK
 
 
 def safe_line(direction: Direction, turn: int) -> str:

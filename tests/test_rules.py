@@ -89,6 +89,15 @@ def test_concern_plus_choice_can_win_agreement():
     assert direction.may_accept == {Decision.SHOWER, Decision.BASIN_WASH}
 
 
+def test_she_thinks_a_choice_over_for_a_turn():
+    ready = State(
+        trust=90, willingness=Willingness.OPEN, concerns_eased=frozenset({Signal.EASES_COLD})
+    )
+    state, direction = advance(ready, POLITE)  # the first time she is offered a choice
+    assert state.willingness is Willingness.OPEN and not direction.may_accept
+    assert advance(state, POLITE)[1].may_accept
+
+
 def test_force_withdraws_agreement_and_is_not_forgotten_at_once():
     state, _ = run(EASES, *[POLITE] * 6)
     state = record_decision(state, Decision.SHOWER)

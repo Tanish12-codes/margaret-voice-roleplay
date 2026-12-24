@@ -153,8 +153,9 @@ def reply_system(direction: Direction, history: Sequence[Line] = ()) -> str:
             _NAMES[option] for option in _WASHES if option in direction.may_accept
         )
         stage = (
-            f"You trust them enough to agree to {options}, on your own terms, and to nothing"
-            " else. You may still waver or ask for one more comfort first."
+            f"You have thought it over and you are ready to say yes to {options}, and to nothing"
+            " else. Say so now, in your own way, with one small condition. If they asked you"
+            " something, answer that as well."
         )
         if state.agreed_to:
             stage += f" You have already agreed to {_NAMES[state.agreed_to]}."

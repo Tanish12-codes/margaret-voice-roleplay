@@ -256,7 +256,7 @@ def test_prompt_only_mentions_agreement_when_the_rules_allow_it():
         Direction(State(willingness=Willingness.AGREES), frozenset({Decision.BASIN_WASH}))
     )
     assert "Do not agree" in closed
-    assert "agree to a basin wash" in basin and "agree to a shower" not in basin
+    assert "yes to a basin wash" in basin and "a shower," not in basin
 
 
 # Deepgram
@@ -282,9 +282,10 @@ def test_transcribe():
     assert request.url.path == "/v1/listen" and request.content == b"sound"
     assert request.headers["authorization"] == "Token d-key"
     assert request.headers["content-type"] == "audio/webm;codecs=opus"
-    assert dict(request.url.params) == {
+    assert {"Margaret", "towels", "basin"} <= set(request.url.params.get_list("keyterm"))
+    assert {k: v for k, v in request.url.params.items() if k != "keyterm"} == {
         "model": "nova-3", "language": "en-AU", "smart_format": "true",
-        "keyterm": "Margaret", "mip_opt_out": "true",
+        "mip_opt_out": "true",
     }  # fmt: skip
 
 
