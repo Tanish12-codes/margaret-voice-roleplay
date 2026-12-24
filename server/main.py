@@ -1,5 +1,6 @@
 """Application entry point: uvicorn server.main:app"""
 
+import asyncio
 import logging
 import mimetypes
 import traceback
@@ -22,7 +23,7 @@ from server.errors import ApiError, BadAudio, SessionNotFound
 from server.limits import Gate
 from server.providers import Providers, create_providers
 from server.service import RolePlayService
-from server.sessions import SessionStore
+from server.sessions import SWEEP_EVERY_S, SessionStore
 
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
 
@@ -43,16 +44,15 @@ def create_app(
         log.info("starting mock=%s %s", settings.mock, settings.summary())
         if missing := settings.missing_keys():
             log.warning("missing keys: %s (set MOCK=1 to run without)", ", ".join(missing))
+        sweeping = asyncio.create_task(_sweep(store))
         yield
+        sweeping.cancel()
         await app.state.service.close()
 
     app = FastAPI(title="Margaret voice role-play", lifespan=lifespan)
     app.state.settings = settings
-    app.state.service = RolePlayService(
-        providers,
-        SessionStore(settings.session_ttl_minutes * 60, settings.max_sessions),
-        settings.turns_per_session,
-    )
+    store = SessionStore(settings.session_ttl_minutes * 60, settings.max_sessions)
+    app.state.service = RolePlayService(providers, store, settings.turns_per_session)
     app.state.gate = Gate(settings)
     _limit_uploads(app, int(settings.max_audio_mb * 1024 * 1024))
     _handle_errors(app)
@@ -62,6 +62,13 @@ def create_app(
         mimetypes.add_type("text/javascript", ".js")
         app.mount("/", StaticFiles(directory=web_dir, html=True), name="web")
     return app
+
+
+async def _sweep(store: SessionStore) -> None:
+    """Delete expired sessions on time, even when nobody is using the server."""
+    while True:
+        await asyncio.sleep(SWEEP_EVERY_S)
+        store.drop_expired()
 
 
 def _configure_logging(level: str) -> None:

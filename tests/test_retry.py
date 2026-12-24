@@ -1,9 +1,10 @@
 """Try that moment again: one more go at the turn that cost the most trust."""
 
 import logging
+import time
 
 import pytest
-from server import retry
+from server import main, retry
 from server.config import Settings
 from server.errors import ProviderError
 from server.models import Assessment, Attempt, Decision, ReplyDraft, Signal, Tone
@@ -379,3 +380,24 @@ def test_retries_log_no_words(api, caplog):
     reply = go_again(api, sid, WARM)
     for words in (WARM, RUSHED, reply["reply_text"], sid):
         assert words not in caplog.text
+
+
+def test_expired_words_are_deleted_even_if_nobody_calls(make_api, monkeypatch):
+    monkeypatch.setattr(main, "SWEEP_EVERY_S", 0.01)
+    api = make_api()
+    now = [1000.0]
+    store = api.http.app.state.service._store
+    store._clock = lambda: now[0]
+    sid, _, _ = ended(api, HELLO, RUSHED)
+    live = api.start()
+    time.sleep(0.1)
+    assert sid in store._sessions  # Not before its time.
+    now[0] += ENDED_TTL_S + 1
+    deadline = time.monotonic() + 5
+    while sid in store._sessions and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert set(store._sessions) == {live}
+
+
+def test_ended_sessions_are_gone_within_the_promised_ten_minutes():
+    assert ENDED_TTL_S + main.SWEEP_EVERY_S <= 600

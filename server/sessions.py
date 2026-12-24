@@ -63,7 +63,9 @@ class Session:
 
 # Long enough to fetch feedback again or start a retry, short enough not to pile up.
 # An open retry is a live session, and lasts as long as one.
-ENDED_TTL_S = 600
+# With the time between sweeps, words are gone within the ten minutes we promise.
+SWEEP_EVERY_S = 30
+ENDED_TTL_S = 600 - SWEEP_EVERY_S
 ENDED_KEPT = 500
 
 
@@ -73,7 +75,7 @@ class SessionStore:
         self._ttl_s, self._limit, self._clock = ttl_s, limit, clock
 
     def create(self) -> Session:
-        self._drop_expired()
+        self.drop_expired()
         ended = [key for key, s in self._sessions.items() if s.current.status is Status.ENDED]
         if len(self._sessions) - len(ended) >= self._limit:
             raise ProviderError("The service is busy. Please try again soon.", status=503)
@@ -84,14 +86,14 @@ class SessionStore:
         return session
 
     def get(self, session_id: str) -> Session:
-        self._drop_expired()
+        self.drop_expired()
         session = self._sessions.get(session_id)
         if session is None:
             raise SessionNotFound()
         session.last_used = self._clock()
         return session
 
-    def _drop_expired(self) -> None:
+    def drop_expired(self) -> None:
         now = self._clock()
 
         def expired(session: Session) -> bool:
