@@ -71,18 +71,22 @@
     <!-- 2. Conversation -->
     <main id="view-conversation" class="conversation" hidden>
       <header class="bar">
-        <h1 tabindex="-1">Talking with Margaret</h1>
+        <h1 id="conversation-title" tabindex="-1">Talking with Margaret</h1>
         <label class="switch">
           <input id="insight-toggle" type="checkbox" role="switch" />
           <span class="switch-track" aria-hidden="true"></span>
           Show how it works
         </label>
         <button id="end" class="button button-quiet" type="button" aria-label="End conversation">End<span class="wide-only">&nbsp;conversation</span></button>
+        <button id="leave-moment" class="button button-quiet" type="button" hidden></button>
       </header>
 
       <div class="stage">
         <section class="room" aria-label="Margaret">
           <div id="scene" class="scene" data-scene data-mood="calm" data-speaking="false"></div>
+          <p id="moment-hint" class="moment-hint" hidden>
+            You are back before that moment, with one turn.
+          </p>
           <blockquote id="caption" class="caption"></blockquote>
         </section>
 
@@ -186,9 +190,51 @@
         The role-play was paused earlier. If any of it is still on your mind, please talk to your trainer.
       </p>
       <div id="feedback-cards" class="cards"></div>
+
+      <!-- Shown only if her trust fell, and the role-play was never paused. -->
+      <section id="moment" class="moment" aria-labelledby="moment-title" hidden>
+        <h2 id="moment-title" tabindex="-1">A moment to look at again</h2>
+        <p>This is where Margaret’s trust fell the most.</p>
+        <dl id="moment-lines" class="exchange"></dl>
+        <p id="moment-trust" class="trust-change"></p>
+        <div id="moment-notice" class="notice" role="alert" hidden><p></p></div>
+        <button id="moment-try" class="button button-main" type="button"></button>
+        <p class="help">
+          The practice server keeps this moment in memory for up to 10 minutes after you last use it,
+          then clears it.
+        </p>
+      </section>
       <footer>
         <button id="restart" class="button button-main" type="button">Restart</button>
         <p id="feedback-cost" class="help feedback-cost"></p>
+      </footer>
+    </main>
+
+    <!-- 4. The key moment, tried again -->
+    <main id="view-comparison" class="feedback" hidden>
+      <header>
+        <h1 tabindex="-1">Your two attempts</h1>
+        <p id="comparison-note" class="lead"></p>
+      </header>
+      <p id="comparison-trainer" class="notice" hidden>
+        The role-play was paused earlier. If any of it is still on your mind, please talk to your trainer.
+      </p>
+      <div class="attempts">
+        <section class="attempt" aria-labelledby="first-title">
+          <h2 id="first-title">The first time</h2>
+          <dl id="first-lines" class="exchange"></dl>
+          <p id="first-trust" class="trust-change"></p>
+        </section>
+        <section class="attempt" aria-labelledby="second-title">
+          <h2 id="second-title">This time</h2>
+          <dl id="second-lines" class="exchange"></dl>
+          <p id="second-trust" class="trust-change"></p>
+        </section>
+      </div>
+      <div id="comparison-notice" class="notice" role="alert" hidden><p></p></div>
+      <footer>
+        <button id="comparison-try" class="button" type="button"></button>
+        <button id="comparison-finish" class="button button-main" type="button">Finish</button>
       </footer>
     </main>
 

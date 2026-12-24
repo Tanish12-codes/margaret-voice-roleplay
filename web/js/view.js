@@ -2,7 +2,7 @@
 // All text goes in through textContent, never as HTML.
 
 import { shouldConfirmLeaving } from "./conversation.js";
-import { feedbackLead } from "./copy.js";
+import { feedbackLead, trustChange } from "./copy.js";
 
 const VIEW_FOR = {
   start: "start",
@@ -17,7 +17,12 @@ const VIEW_FOR = {
   endFailed: "interlude",
   lost: "interlude",
   feedback: "feedback",
+  compared: "comparison",
 };
+
+// Going back to a moment happens on whichever page the student asked from.
+const viewFor = ({ phase, comparison }) =>
+  phase === "reopening" ? (comparison ? "comparison" : "feedback") : VIEW_FOR[phase];
 
 const TITLES = {
   start: "Practise a care conversation",
@@ -25,6 +30,7 @@ const TITLES = {
   trainer: "Role-play paused",
   interlude: "One moment",
   feedback: "Your feedback",
+  comparison: "Your two attempts",
 };
 
 const SPEAKER_NAMES = { student: "You", margaret: "Margaret", system: "Practice note" };
@@ -102,6 +108,8 @@ export function createView() {
   let model = null;
   let shown = "start";
   let shownFeedback = null;
+  let shownPaused = false;
+  let wasRetrying = false;
   let appliedDraft = null;
 
   // The illustration appears twice but is written once.
@@ -165,8 +173,9 @@ export function createView() {
   }
 
   function renderFeedback(feedback, wasPaused) {
-    if (feedback === shownFeedback) return;
+    if (feedback === shownFeedback && wasPaused === shownPaused) return;
     shownFeedback = feedback;
+    shownPaused = wasPaused;
     if (!feedback) return;
     $("feedback-cards").replaceChildren(
       ...Object.entries(AREAS).map(([key, title]) => {
@@ -194,6 +203,57 @@ export function createView() {
     );
   }
 
+  /** What was said, and what it did to her trust. */
+  function renderAttempt(prefix, attempt, before = null) {
+    const lines = [
+      ["margaret", "Margaret had said", before],
+      ["student", "You said", attempt.studentText],
+      ["margaret", "Margaret replied", attempt.replyText],
+    ].filter(([, , text]) => text);
+    const list = $(`${prefix}-lines`);
+    const wanted = lines.map(([, label, text]) => label + text).join("");
+    if (list.textContent !== wanted) {
+      list.replaceChildren(
+        ...lines.map(([speaker, label, text]) => {
+          const line = element("div", `exchange-${speaker}`);
+          line.append(element("dt", "", label), element("dd", "", text));
+          return line;
+        }),
+      );
+    }
+    setText($(`${prefix}-trust`), trustChange(attempt));
+  }
+
+  /** The button that goes back. If it leaves while focused, focus moves on. */
+  function renderOffer(button, canRetry, label, next) {
+    const busy = model.phase === "reopening";
+    setText(button, busy ? "Going back…" : label);
+    button.setAttribute("aria-disabled", String(busy));
+    const hadFocus = document.activeElement === button;
+    setHidden(button, !canRetry);
+    if (hadFocus && !canRetry) next.focus();
+  }
+
+  function renderMoment() {
+    const { keyMoment, notice } = model;
+    setHidden($("moment"), !keyMoment);
+    if (!keyMoment) return;
+    renderAttempt("moment", keyMoment, keyMoment.margaretBefore);
+    renderNotice($("moment-notice"), notice);
+    renderOffer($("moment-try"), keyMoment.canRetry, "Try that moment again", $("moment-title"));
+  }
+
+  function renderComparison() {
+    const { comparison, notice, wasPaused } = model;
+    setText($("comparison-note"), comparison.note ?? "");
+    setHidden($("comparison-trainer"), !wasPaused);
+    renderAttempt("first", comparison.first);
+    renderAttempt("second", comparison.second);
+    renderNotice($("comparison-notice"), notice);
+    renderOffer($("comparison-try"), comparison.canRetry, "Have another try", $("comparison-finish"));
+    $("comparison-finish").setAttribute("aria-disabled", String(model.phase === "reopening"));
+  }
+
   function renderInterlude() {
     const { phase, lost } = model;
     const [title, text] =
@@ -206,7 +266,9 @@ export function createView() {
             ]
           : model.wasPaused
             ? ["The role-play has ended", "One moment. You can leave this page whenever you like."]
-            : ["Preparing your feedback", "Looking back over what you said to Margaret."];
+            : model.feedback
+              ? ["Going back to your feedback", "One moment."]
+              : ["Preparing your feedback", "Looking back over what you said to Margaret."];
     setText($("interlude-title"), title);
     setText($("interlude-text"), text);
     setHidden($("interlude-wait"), phase !== "ending");
@@ -257,13 +319,24 @@ export function createView() {
     setText($("talk-countdown"), `Sending in ${left} second${left === 1 ? "" : "s"}`);
 
     // Not announced while recording, or a screen reader would talk over the student.
-    const announced = { ready: label, thinking: model.slow ? hint : label }[phase];
+    const { retrying } = model;
+    const turn = retrying ? `${label}. Margaret had said: ${model.caption}` : label;
+    const announced = { ready: turn, thinking: model.slow ? hint : label }[phase];
     if (announced) setText($("announcer"), arming ? "" : announced);
 
     setData(scene, "mood", insight?.state.mood ?? "calm");
     setData(scene, "speaking", String(phase === "speaking"));
     setText($("caption"), model.caption);
     $("send").setAttribute("aria-disabled", String(phase !== "ready" || arming));
+
+    // Words left in the box belong to the conversation that has ended.
+    if (retrying && !wasRetrying) input.value = "";
+    wasRetrying = retrying;
+    setText($("conversation-title"), retrying ? "One more try" : "Talking with Margaret");
+    setHidden($("moment-hint"), !retrying || phase === "speaking");
+    setHidden($("end"), retrying);
+    setHidden($("leave-moment"), !retrying);
+    setText($("leave-moment"), model.comparison ? "See both attempts" : "Back to feedback");
 
     renderTranscript(model.entries);
     renderInsight(insight);
@@ -281,7 +354,7 @@ export function createView() {
     // Listening only when needed keeps the browser's back and forward cache working.
     const guard = shouldConfirmLeaving(model) ? addEventListener : removeEventListener;
     guard("beforeunload", confirmLeaving);
-    const name = VIEW_FOR[model.phase];
+    const name = viewFor(model);
     if (name === "start") renderStart();
     if (name === "conversation") renderConversation();
     if (name === "trainer") {
@@ -292,10 +365,12 @@ export function createView() {
       renderNotice($("trainer-notice"), model.notice);
     }
     if (name === "interlude") renderInterlude();
+    if (name === "comparison") renderComparison();
     if (name === "feedback") {
       renderFeedback(model.feedback, model.wasPaused);
       setText($("feedback-lead"), feedbackLead(model.wasPaused));
       setHidden($("feedback-trainer"), !model.wasPaused);
+      renderMoment();
       setText($("feedback-cost"), `Session cost: ${dollars(model.insight.cost)}`);
     }
     if (name === "start") {
@@ -303,6 +378,7 @@ export function createView() {
       rows.clear();
       shownFeedback = null;
     }
+    if (!model.retrying) wasRetrying = false;
     show(name);
   }
 
@@ -376,6 +452,10 @@ export function createView() {
     click("interlude-retry", () => actions.finish());
     click("interlude-restart", () => actions.restart());
     click("restart", () => actions.restart());
+    click("moment-try", () => actions.tryMoment());
+    click("comparison-try", () => actions.tryMoment());
+    click("comparison-finish", () => actions.finish());
+    click("leave-moment", () => actions.leaveMoment());
     click("notice-action", () => {
       model.notice?.action?.run();
       talk.focus({ preventScroll: true });

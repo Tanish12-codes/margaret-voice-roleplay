@@ -21,20 +21,32 @@ export const TRANSITIONS = Object.freeze({
     pause: "paused",
     fail: "ready",
     finish: "ending",
+    keep: "feedback",
     lose: "lost",
   },
-  speaking: { spoken: "ready", finish: "ending" },
+  speaking: { spoken: "ready", compare: "compared", finish: "ending" },
   paused: { resume: "resuming", finish: "ending" },
   resuming: {
     speak: "speaking",
     pause: "paused",
     fail: "paused",
     finish: "ending",
+    keep: "feedback",
     lose: "lost",
   },
-  ending: { done: "feedback", fail: "endFailed", lose: "lost" },
+  ending: { done: "feedback", keep: "feedback", fail: "endFailed", lose: "lost" },
   endFailed: { finish: "ending", restart: "start" },
-  feedback: { restart: "start" },
+  feedback: { reopen: "reopening", restart: "start" },
+  // Trying the key moment again: back into ready for one turn, then compared.
+  // "keep" is how any of it falls back to the feedback the page already has.
+  reopening: {
+    open: "ready",
+    pause: "paused",
+    keep: "feedback",
+    keepCompared: "compared",
+    restart: "start",
+  },
+  compared: { reopen: "reopening", finish: "ending" },
   lost: { restart: "start" },
 });
 

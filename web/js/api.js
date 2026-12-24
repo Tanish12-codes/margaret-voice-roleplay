@@ -16,6 +16,7 @@ const CONTRACT_CODES = new Set([
   "access_code",
   "rate_limited",
   "turn_limit",
+  "retry_unavailable",
 ]);
 
 const MOODS = ["calm", "wary", "upset", "warm"];
@@ -44,6 +45,47 @@ const number = (value) => (Number.isFinite(value) ? value : 0);
 const textOrNull = (value) =>
   typeof value === "string" && value.trim() ? value : null;
 
+const trustOf = (value) => Math.min(100, Math.max(0, number(value)));
+
+/** One exchange and what it did to her trust, or null if any of it is missing. */
+function parseAttempt(value) {
+  const studentText = textOrNull(value?.student_text);
+  const replyText = textOrNull(value?.reply_text);
+  const scored = Number.isFinite(value?.trust_before) && Number.isFinite(value?.trust_after);
+  if (!studentText || !replyText || !scored) return null;
+  return {
+    studentText,
+    replyText,
+    trustBefore: trustOf(value.trust_before),
+    trustAfter: trustOf(value.trust_after),
+  };
+}
+
+// Extras to the feedback: if one arrives damaged, the page does without it.
+function parseKeyMoment(value) {
+  const attempt = parseAttempt(value);
+  return (
+    attempt && {
+      ...attempt,
+      margaretBefore: textOrNull(value.margaret_before),
+      canRetry: value.can_retry === true,
+    }
+  );
+}
+
+function parseComparison(value) {
+  const first = parseAttempt(value?.first);
+  const second = parseAttempt(value?.second);
+  if (!first || !second) return null;
+  return { first, second, note: textOrNull(value.note), canRetry: value.can_retry === true };
+}
+
+const parseState = (state) => ({
+  trust: trustOf(state?.trust),
+  mood: oneOf(MOODS, state?.mood, "calm"),
+  tone: oneOf(TONES, state?.tone, "neutral"),
+});
+
 export function parseReply(body) {
   if (typeof body?.session_id !== "string" || typeof body.reply_text !== "string") {
     throw new ApiError("unexpected", "The reply was missing required fields");
@@ -58,12 +100,9 @@ export function parseReply(body) {
       status === "paused_distress" ? "system" : oneOf(["margaret", "system"], body.speaker, "system"),
     audioB64: textOrNull(body.audio_b64),
     audioMime: textOrNull(body.audio_mime),
-    state: {
-      trust: Math.min(100, Math.max(0, number(body.state?.trust))),
-      mood: oneOf(MOODS, body.state?.mood, "calm"),
-      tone: oneOf(TONES, body.state?.tone, "neutral"),
-    },
+    state: parseState(body.state),
     status,
+    comparison: status === "paused_distress" ? null : parseComparison(body.retry),
     timings: Object.fromEntries(TIMINGS.map((k) => [k, number(body.timings_ms?.[k])])),
     cost: number(body.cost_usd),
   };
@@ -84,6 +123,7 @@ export function parseFeedback(body) {
       consent: area(body?.feedback?.consent),
       dignity: area(body?.feedback?.dignity),
     },
+    keyMoment: parseKeyMoment(body.key_moment),
     cost: number(body.cost_usd),
   };
 }
@@ -181,6 +221,16 @@ export function createApi({ transport = (...args) => fetch(...args) } = {}) {
 
     resume: async (sessionId, signal) =>
       parseReply(await postJson("/api/resume", { session_id: sessionId }, signal)),
+
+    /** Goes back to just before the key moment. Safe to repeat. */
+    async retry(sessionId, signal) {
+      const body = await postJson("/api/retry", { session_id: sessionId }, signal);
+      return {
+        margaretBefore: textOrNull(body.margaret_before) ?? "",
+        state: parseState(body.state),
+        cost: number(body.cost_usd),
+      };
+    },
 
     end: async (sessionId, signal) =>
       parseFeedback(await postJson("/api/end", { session_id: sessionId }, signal)),

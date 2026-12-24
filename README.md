@@ -3,7 +3,8 @@
 A care student practises a sensitive conversation, by voice, with Margaret: a
 fictional 82-year-old resident with mild memory loss who does not want a shower.
 Her trust and mood respond to how the student speaks to her. The session ends
-with feedback on communication, consent and dignity.
+with feedback on communication, consent and dignity. If her trust fell along the
+way, the student can go back to the hardest moment and try it again.
 
 Margaret is fictional and AI-voiced. This is a prototype. It is not clinically
 validated and has not been reviewed by aged care trainers. See the
@@ -94,13 +95,15 @@ Open <http://localhost:5173/?fake=1>. You can add these to the address:
 | `&audio=tone` | Send a short hum as `audio_b64`, instead of using browser speech |
 | `&audio=broken` | Send audio that cannot be played |
 | `&code=tea` | Ask for this access code before starting |
+| `&turns=5` | Allow this many turns in a session, retries included |
 | `&busy=1` | Refuse new sessions, as if too many had been started |
 | `&down=1` | Behave as if the server were offline |
 
 Typing one of these as a message forces that outcome: `!distress`, `!slow`, `!stall`,
 `!network`, `!ended`, `!endfail`, `!no_speech`, `!bad_audio`, `!provider_error`,
 `!session_paused`, `!session_ended`, `!session_not_found`, `!rate_limited`,
-`!turn_limit`.
+`!turn_limit`, `!expire`. With `!expire`, the session is gone once its feedback has
+been sent, so trying a moment again fails.
 
 ### Tests
 
@@ -153,6 +156,30 @@ flowchart LR
   students say is sent to them, so no real personal details should be used.
 - **Provider keys stay on the server.** The browser never sees them.
 - **No build step** and no third-party code in the page.
+
+## Try that moment again
+
+The feedback shows one key moment: the turn where Margaret's trust fell the most,
+with what was said and the trust before and after. The student can go back to just
+before it and take one new turn, by voice or typing. Both attempts are then shown
+together, with one sentence comparing them. They can try again or finish.
+
+- The comparison looks at the approach, not at whether Margaret agreed to a wash.
+- If her trust never fell, no key moment is shown.
+- It is never offered if the session was paused for distress. Distress during a
+  retry pauses the role-play in the usual way, and ends the offer.
+- Each retry counts towards the turn limits and the session cost.
+
+## What is kept
+
+Nothing is written to disk. A live session is held in the server's memory. When it
+ends, its transcript is cleared, except for the key moment and the lines before it,
+which a retry needs. Those are kept for at most 10 minutes after they were last
+used, or until the server restarts. While a retry is open, the usual session time
+applies. If there is no key moment, no conversation is kept.
+
+This covers this server only. The outside services have their own rules for what
+they keep.
 
 ## Host it
 
