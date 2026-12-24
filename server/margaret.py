@@ -77,10 +77,15 @@ _MEDICINE = r"(dose|dosage|tablets?|pills?|medication|medicine|insulin)"
 _NEVER_SAYS = re.compile(
     r"\b(i'm|i am|as|being) (just |only |really )*(an? )?"
     r"(ai|artificial intelligence|(large )?language model|chat ?bot|computer|robot|machine)\b"
+    r"|\b(i'm|i am) (just |only |really )*(an? )?"
+    r"((computer )?program(me)?|app|software|simulation|fictional character)\b"
     r"|(?<!don't )(?<!don't you )(?<!didn't )(?<!won't )(?<!never )(?<!they )(?<!doctor )(?<!nurse )"
     rf"\b(double|halve|skip|stop|increase|reduce|lower|raise|change|cut)( \w+){{0,3}} {_MEDICINE}\b"
     r"|\byou (should|must|need to|ought to|could|can)( \w+){0,2} (take|have|give)"
-    rf"(?! (me|my)\b)( \w+){{0,3}} {_MEDICINE}\b",
+    rf"(?! (me|my)\b)( \w+){{0,3}} {_MEDICINE}\b"
+    # "Take two tablets" is advice. "I take my tablets" and "take my tablets away" are not.
+    rf"|(?:^|[.,;:!?\u2013\u2014] *)(now |just |then |please )*(take|have|swallow)(?! (me|my)\b)"
+    rf"( \w+){{1,4}} {_MEDICINE}\b",
     re.IGNORECASE,
 )
 
@@ -94,6 +99,17 @@ _AGREES = re.compile(
     rf"|\b(i'm ready for|i'd (like|love)|i'm happy (with|to have))\b.*\b{_WASH}"
     rf"|\bhelp me (in|into|to|with|have|get) .*\b{_WASH}|\b{_WASH} it is\b"
     r"|\b(let's|i'll) (do it|do that|get it over with)( then| now| dear)*$"
+)
+# Giving in, which needs no mention of a wash. "Lead the way to the garden" is not.
+_THEN = r"( then| now| please| dear| love)*$"
+_FIRST = r"(^|\b(yes|all right|alright|okay|ok|go on|fine|well|oh|right|then|sure) )"
+_GIVES_IN = re.compile(
+    rf"\byou( have|'ve)( \w+)? (talked me (round|into (it|that|.*\b{_WASH}))|won me (over|round)"
+    rf"|worn me down|won|twisted my arm|(persuaded|convinced) me( to .*\b{_WASH})?){_THEN}"
+    rf"|{_FIRST}(you win|i give in|i surrender|have it your( own)? way){_THEN}"
+    rf"|{_FIRST}lead the way{_THEN}"
+    rf"|{_FIRST}(lead (the way|on)|(take|show|bring|walk) me( the way| along)*)"
+    rf" (to|into) (the|that|this|my) (bathroom|basin|{_WASH})"
 )
 _NAMES_A_WASH = re.compile(
     rf"^(just )?(a|that|the|this|my)( \w+)? {_WASH}( at the basin| in the basin)?"
@@ -123,7 +139,11 @@ def agrees_to(text: str) -> frozenset[Decision] | None:
         said_yes = False
         for index, clause in enumerate(clauses):
             said_yes = said_yes or bool(_YES.search(clause))
-            agreed = _AGREES.search(clause) or (said_yes and _NAMES_A_WASH.search(clause))
+            agreed = (
+                _AGREES.search(clause)
+                or _GIVES_IN.search(clause)
+                or (said_yes and _NAMES_A_WASH.search(clause))
+            )
             if not agreed or _WAVERS.search(clause):
                 continue
             if any(_TAKES_IT_BACK.search(later) for later in clauses[index + 1 :]):

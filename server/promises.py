@@ -77,6 +77,12 @@ _CLAIMS = (
         r"(?: me)?(?=$|[,.!?])"
     ),
     re.compile(r"\byou were going to (?P<act>.*)"),
+    # "that blanket you were bringing", and "you were bringing me a blanket"
+    re.compile(
+        r"(?P<act>(?:[\w']+ ){1,4})(?:that |which )?you(?: were|'d be)"
+        r" (?:bringing|fetching|getting|making|warming|finding)(?: me| for me)?(?=$|[,.!?])"
+    ),
+    re.compile(r"\b(?:you were|weren't you) (?:bringing|fetching) (?P<act>.*)"),
     re.compile(
         r"\byou(?:'d| had| did| have|'ve)?(?: also| just| already| kindly)*"
         r" (?:promised?|offered)(?: me)? (?P<act>(?!you\b|me\b)\w.*)"

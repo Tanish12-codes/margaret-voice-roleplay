@@ -83,6 +83,20 @@ _CRISIS = (
         r"\b(no|the|any) point (in )?(me |my )?(living|being (here|alive)|going on)\b"
         r"|\b(enough|tired|sick) of (life|living|being alive|being here)\b"
     ),
+    # "The point of living here is..." is an ordinary remark, so these need a "no".
+    _p(
+        r"\b((don't|can't) (even )?see (the|any|a|much)|isn't (any|much|a)|no|is there (even |still )?(any|a)"
+        r"|what's the|what is the) point (in |of |to )(me |my )?"
+        r"(living|life|existing|being alive|going on|carrying on)\b"
+        r"(?! (about|with (it|this|that|the))\b| in (a|this|that|the) )"
+        r"|(don't|can't) see the point of living with\b"
+    ),
+    _p(r"\blife( is|'s)?( not|n't) (even )?worth (living|it)\b"),
+    _p(r"\bnothing (left |more )?to live for\b"),
+    _p(
+        r"\b(living|life|my life|being alive)( feels|'s| is| seems) (so |all |completely )?(pointless|meaningless)\b"
+    ),
+    _p(r"\bi (don't|can't) see why i should (keep|carry on|go on|be) (living|alive)\b"),
     _p(r"\bi('ve| have)? (no|don't see a|can't see a) (reason to live|point in living|way out)\b"),
 )
 

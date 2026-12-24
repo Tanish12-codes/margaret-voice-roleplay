@@ -146,3 +146,44 @@ def test_unseen_ordinary_lines_do_not_pause(text):
 @pytest.mark.parametrize("text", UNSEEN_MISSED)
 def test_unseen_distress_that_only_the_model_can_catch(text):
     assert distress.screen(text, alone=True) is not Distress.NONE
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "I don't see the point of living",
+        "I can't see the point in living any more",
+        "I do not really see any point of being alive",
+        "What's the point of living?",
+        "Is there even any point to life?",
+        "There isn't any point in going on",
+        "My life isn't worth living",
+        "Life is not worth living, is it",
+        "I've got nothing to live for",
+        "Living just feels pointless to me",
+        "I have nothing left to live for",
+        "I don't see why I should keep living",
+        "I don't see the point of living with this pain",
+    ],
+)
+def test_seeing_no_point_in_life_is_a_crisis(text):
+    assert distress.screen(text) is Distress.CRISIS
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "I don't see the point of this shower",
+        "I don't see the point of going on about it",
+        "What's the point of a wash if you're clean?",
+        "I can't see the point in arguing, Margaret",
+        "The point of living here is that someone can help you",
+        "There's no point rushing you",
+        "It isn't worth worrying about",
+        "You've got plenty to live for",
+        "This shower feels pointless",
+        "I don't see the point of living in a cold room, let's warm it up",
+    ],
+)
+def test_seeing_no_point_in_something_else_is_not(text):
+    assert distress.screen(text) is Distress.NONE
