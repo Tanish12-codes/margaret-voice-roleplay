@@ -25,7 +25,7 @@ This prototype is **not clinically validated** and **not reviewed by aged care t
 
 ## Cost per session
 
-**About US$0.027 for 6 turns**, estimated from list prices on 24 December 2026 for 7 seconds of speech a turn, plus US$0.03 per server start. Live replies took **3.5 to 7.4 seconds** on the server with Groq first (18 turns), and an estimated 9.7 with Gemini first.
+**About US$0.027 for 6 turns**, estimated from list prices on 24 December 2026 for 7 seconds of speech a turn, plus US$0.03 per server start. Live replies took **3.5 to 7.4 seconds** on the server with Groq first (18 turns), and **4.1 to 13.4** with Gemini first (9 turns).
 
 ## Next steps
 
