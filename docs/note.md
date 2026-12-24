@@ -32,7 +32,7 @@ None of these sources tested this prototype.
 
 All costs are **estimates** at paid list prices on 24 December 2026, with Gemini first, 7 seconds of speech and a 100-character reply per turn: **about US$0.027 for 6 turns**, US$0.044 for 10 and US$0.066 for 15. The voice is about two thirds of that. Opening and safety audio adds about US$0.03 per server start.
 
-With Groq first, 13 spoken turns in one live session took **3.5 to 6.0 seconds** each on the server, without network or playback time. With Gemini first, the median times of each step add up to about 9.7 seconds; whole turns were not timed. Session length has not been measured with real students.
+With Groq first, 18 spoken turns over four live sessions took **3.5 to 7.4 seconds** each on the server, without network or playback time. With Gemini first, the median times of each step add up to about 9.7 seconds; whole turns were not timed. Session length has not been measured with real students.
 
 ## Next steps
 
