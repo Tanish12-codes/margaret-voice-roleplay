@@ -57,6 +57,12 @@ export const NOTICES = {
 export const TRAINER_FALLBACK =
   "The role-play has been paused. If anything here has upset you, please stop and talk to your trainer. If you or anyone else is in immediate danger, call emergency services on triple zero, 000, now.";
 
+/** After a pause for distress there is nothing to coach towards. */
+export const feedbackLead = (wasPaused) =>
+  wasPaused
+    ? "There is no need to read this now. It will not ask anything more of you."
+    : "Three things to take into your next conversation. Margaret agreeing to the shower is not the measure of success.";
+
 export const LOST = {
   session_not_found: {
     title: "This session is no longer available",

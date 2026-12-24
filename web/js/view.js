@@ -2,6 +2,7 @@
 // All text goes in through textContent, never as HTML.
 
 import { shouldConfirmLeaving } from "./conversation.js";
+import { feedbackLead } from "./copy.js";
 
 const VIEW_FOR = {
   start: "start",
@@ -203,7 +204,9 @@ export function createView() {
               "Your feedback did not come through",
               "The conversation has stopped. You can ask for the feedback again, or start over without it.",
             ]
-          : ["Preparing your feedback", "Looking back over what you said to Margaret."];
+          : model.wasPaused
+            ? ["The role-play has ended", "One moment. You can leave this page whenever you like."]
+            : ["Preparing your feedback", "Looking back over what you said to Margaret."];
     setText($("interlude-title"), title);
     setText($("interlude-text"), text);
     setHidden($("interlude-wait"), phase !== "ending");
@@ -291,7 +294,7 @@ export function createView() {
     if (name === "interlude") renderInterlude();
     if (name === "feedback") {
       renderFeedback(model.feedback, model.wasPaused);
-      setHidden($("feedback-lead"), model.wasPaused); // It is about the next conversation.
+      setText($("feedback-lead"), feedbackLead(model.wasPaused));
       setHidden($("feedback-trainer"), !model.wasPaused);
       setText($("feedback-cost"), `Session cost: ${dollars(model.insight.cost)}`);
     }
