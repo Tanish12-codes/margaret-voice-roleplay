@@ -83,7 +83,7 @@ class Gate:
     def new_session(self, request: Request) -> None:
         # Counted first, so that the code cannot be guessed at speed.
         if not self._sessions.allow(self._address(request)):
-            raise RateLimited()
+            raise RateLimited("Too many sessions have been started from here. Try again later.")
         given = request.headers.get("x-access-code", "")
         if self._code and not hmac.compare_digest(given.encode(), self._code.encode()):
             raise AccessCodeNeeded()
