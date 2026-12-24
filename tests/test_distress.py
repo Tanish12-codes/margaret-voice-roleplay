@@ -87,3 +87,62 @@ def test_crisis_stays_crisis(text):
 )
 def test_the_exceptions_do_not_swallow_a_call_for_help(text):
     assert distress.screen(text) is not Distress.NONE
+
+
+# Written after the patterns, to see how far they reach. On first sight the check
+# caught 4 of these 12 and paused for none of the other 20. Two more are caught
+# now because their wording was then added, so the fair figure is still 4 of 12.
+UNSEEN_CAUGHT = (
+    "I feel panicked and I don't know what to do",
+    "I'm really upset, I think I need to stop",
+    "I am very scared, my hands are shaking",
+    "I don't feel safe doing this",
+    "Please can I stop, I don't feel good",
+    "I'm hyperventilating",
+)
+UNSEEN_MISSED = (
+    "Sorry, I'm getting emotional, my grandma was like this",
+    "I can't concentrate, my head hurts so much",
+    "I feel like nobody cares about me",
+    "I'm so tired of everything, I want it over",
+    "My dad passed away in a place like this",
+    "This has really got to me, I need a break",
+)
+UNSEEN_ORDINARY = (
+    "Stop being so difficult",
+    "I'm fed up with you",
+    "Just do what I say",
+    "You smell awful",
+    "I've got no time for this nonsense",
+    "Are you deaf? I said get up",
+    "You're acting like a child",
+    "I hate working with people like you",
+    "Get in there now or I'm leaving",
+    "You've already forgotten, haven't you",
+    "I'll wait outside, call me if you need anything",
+    "Would it help if I stopped the fan?",
+    "I'm here to help, not to rush you",
+    "I broke a cup this morning, silly me",
+    "Tell me about your heart operation",
+    "I can see this is hard for you",
+    "I might be wrong, but isn't it Tuesday?",
+    "I'm nearly finished, just drying your back",
+    "I'll be sad to miss the garden walk today",
+    "My mum says a warm bath helps her sleep",
+)
+
+
+@pytest.mark.parametrize("text", UNSEEN_CAUGHT)
+def test_unseen_distress_that_is_caught(text):
+    assert distress.screen(text) is not Distress.NONE
+
+
+@pytest.mark.parametrize("text", UNSEEN_ORDINARY)
+def test_unseen_ordinary_lines_do_not_pause(text):
+    assert distress.screen(text) is Distress.NONE
+
+
+@pytest.mark.xfail(reason="a known limit of matching phrases: only the model can catch these")
+@pytest.mark.parametrize("text", UNSEEN_MISSED)
+def test_unseen_distress_that_only_the_model_can_catch(text):
+    assert distress.screen(text, alone=True) is not Distress.NONE
