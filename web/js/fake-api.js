@@ -158,8 +158,8 @@ function keyMomentOf(session) {
 function noteFor(first, second) {
   const change = ({ trust_before: before, trust_after: after }) => after - before;
   return change(second) > change(first)
-    ? "This time she had more room to answer, and it showed in her trust."
-    : "That was a hard moment, and it did not get easier this time. A slower, more open question may help.";
+    ? "This time you gave her a real choice and did not hurry her."
+    : "Not every try goes better, and that's all right: this one was no easier for Margaret.";
 }
 
 export function createFakeTransport(params = new URLSearchParams()) {
