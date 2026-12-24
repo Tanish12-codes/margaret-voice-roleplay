@@ -29,4 +29,4 @@ This prototype is **not clinically validated** and **not reviewed by aged care t
 
 ## Next steps
 
-A trainer review page, more scenarios, and streaming voice for quicker replies.
+Trainer review and a small supervised pilot come first, then streaming voice for quicker replies, shared session storage, and more scenarios. The README's ["Scaling this up"](../README.md#scaling-this-up) section has the full order.
