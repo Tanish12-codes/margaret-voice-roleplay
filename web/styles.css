@@ -669,6 +669,11 @@ h1:focus {
     min-height: 0;
   }
 
+  /* With a message as well, her words matter more than the picture. */
+  .stage:has(#notice:not([hidden])):has(#moment-hint:not([hidden])) :is(.scene, .moment-hint) {
+    display: none;
+  }
+
   .wide-only {
     display: none;
   }
