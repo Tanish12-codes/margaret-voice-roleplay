@@ -393,6 +393,15 @@ h1:focus {
   box-shadow: 0 0 0 calc(4px + var(--level) * 20px) rgb(29 99 80 / 38%);
 }
 
+.talk-countdown {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.talk[data-ending="true"] {
+  border-color: var(--lamp);
+}
+
 .talk[data-state="thinking"],
 .talk[data-state="speaking"] {
   color: var(--ink);

@@ -82,8 +82,8 @@ function talkCopy(model) {
   return [
     "Your turn. Hold to talk",
     touch
-      ? "Press and hold the button while you speak."
-      : "Hold the button or the spacebar while you speak.",
+      ? "Press and hold the button while you speak, for up to a minute."
+      : "Hold the button or the spacebar while you speak, for up to a minute.",
   ];
 }
 
@@ -235,12 +235,18 @@ export function createView() {
     const state = phase === "ready" && arming ? "arming" : phase;
     setData(talk, "state", state);
     setData(talk, "mic", mic.status);
+    setData(talk, "ending", String(model.secondsLeft !== null));
     talk.setAttribute("aria-disabled", String(phase === "thinking" || phase === "speaking"));
     talk.setAttribute("aria-pressed", String(phase === "listening"));
     talk.style.setProperty("--level", model.level.toFixed(2));
     const [label, hint] = talkCopy(model);
     setText($("talk-label"), label);
     setText($("talk-hint"), hint);
+    // Hidden from screen readers, which would talk over the student. The limit
+    // is given in advance instead, in the hint for their turn.
+    const left = model.secondsLeft;
+    setHidden($("talk-countdown"), left === null);
+    setText($("talk-countdown"), `Sending in ${left} second${left === 1 ? "" : "s"}`);
 
     // Not announced while recording, or a screen reader would talk over the student.
     const announced = { ready: label, thinking: model.slow ? hint : label }[phase];

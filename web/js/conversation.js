@@ -3,12 +3,13 @@
 // passed to onChange.
 
 import { createMachine } from "./machine.js";
-import { MicError } from "./recorder.js";
+import { MAX_MS, MicError } from "./recorder.js";
 import { LOST, NOTICES, TRAINER_FALLBACK, micError, turnError } from "./copy.js";
 
 // Replies normally take 4 to 9 seconds, so nothing is said about it before then.
 const SLOW_AFTER_MS = 10_000;
 const RETRY_AFTER_MS = 20_000;
+const COUNTDOWN_S = 10;
 const MAX_TEXT = 1_000;
 const RETRYABLE = new Set(["provider_error", "network", "timeout", "rate_limited", "unexpected"]);
 
@@ -24,6 +25,7 @@ const freshModel = () => ({
   notice: null, // { text, action?: { label, run } }
   draft: null, // text handed back to the input after a failed send
   level: 0,
+  secondsLeft: null, // Counts down the end of a long recording.
   slow: false,
   arming: false,
 });
@@ -34,6 +36,7 @@ export function createConversation({ api, recorder, player, onChange }) {
   let model = freshModel();
   let run = 0; // Identifies the newest async operation. Older ones are ignored.
   let inFlight = null;
+  let countdown = null;
   let held = false; // Is the talk control still being pressed?
   let codeNeeded = false; // Set once the server asks, and kept for the next session.
   let nextId = 1;
@@ -42,6 +45,10 @@ export function createConversation({ api, recorder, player, onChange }) {
 
   function patch(changes = {}) {
     model = { ...model, ...changes };
+    if (machine.phase !== "listening") {
+      clearTimeout(countdown);
+      model.secondsLeft = null;
+    }
     onChange({ ...model, phase: machine.phase, mic, codeNeeded });
   }
 
@@ -329,6 +336,12 @@ export function createConversation({ api, recorder, player, onChange }) {
       return;
     }
     patch({ arming: false });
+    countdown = setTimeout(() => countDown(COUNTDOWN_S), MAX_MS - COUNTDOWN_S * 1_000);
+  }
+
+  function countDown(secondsLeft) {
+    patch({ secondsLeft });
+    if (secondsLeft > 1) countdown = setTimeout(() => countDown(secondsLeft - 1), 1_000);
   }
 
   async function releaseTalk() {
