@@ -4,7 +4,15 @@
 
 import { createMachine } from "./machine.js";
 import { MAX_MS, MicError } from "./recorder.js";
-import { LOST, NOTICES, TRAINER_FALLBACK, micError, turnError } from "./copy.js";
+import {
+  LOST,
+  NOTICES,
+  TRAINER_FALLBACK,
+  micError,
+  momentError,
+  momentGone,
+  turnError,
+} from "./copy.js";
 
 // Replies normally take 4 to 9 seconds, so nothing is said about it before then.
 const SLOW_AFTER_MS = 10_000;
@@ -19,7 +27,10 @@ const freshModel = () => ({
   caption: "",
   insight: null, // { state, timings, cost }
   trainerText: "",
-  feedback: null,
+  feedback: null, // Kept while a moment is tried again, so nothing can lose it.
+  keyMoment: null, // { margaretBefore, studentText, replyText, trustBefore, trustAfter, canRetry }
+  retrying: false,
+  comparison: null, // { first, second, note, canRetry }
   wasPaused: false,
   lost: null,
   notice: null, // { text, action?: { label, run } }
@@ -92,9 +103,86 @@ export function createConversation({ api, recorder, player, onChange }) {
     }
 
     machine.send("speak");
-    patch({ ...shared, caption: reply.speaker === "margaret" ? reply.text : model.caption });
+    const caption = reply.speaker === "margaret" ? reply.text : model.caption;
+    if (reply.comparison) {
+      patch({ ...shared, caption, comparison: withoutOfferIfPaused(reply.comparison) });
+      await player.play(reply);
+      if (!task.isStale()) compare();
+      return;
+    }
+    patch({ ...shared, caption });
     await deliver(reply, task);
     if (!task.isStale() && reply.status === "ended") finish();
+  }
+
+  // ---- Trying the key moment again ----------------------------------------
+
+  // The server never offers this after a pause. The page does not rely on it.
+  const withoutOfferIfPaused = (item) =>
+    item && model.wasPaused ? { ...item, canRetry: false } : item;
+
+  const withdrawn = (item) => item && { ...item, canRetry: false };
+
+  function compare() {
+    if (machine.send("compare")) patch({ retrying: false });
+  }
+
+  async function tryMoment() {
+    const offer = model.comparison ?? model.keyMoment;
+    if (!offer?.canRetry || !machine.send("reopen")) return;
+    player.unlock();
+    player.stop();
+    const task = newRun();
+    patch({ notice: null });
+    try {
+      const moment = await api.retry(model.sessionId, task.signal);
+      if (task.isStale()) return;
+      machine.send("open");
+      unanswered = null; // The next turn is a new one, even in the same words.
+      patch({
+        retrying: true,
+        comparison: null,
+        draft: null,
+        caption: moment.margaretBefore,
+        entries: moment.margaretBefore ? [entry("margaret", moment.margaretBefore)] : [],
+        insight: { ...model.insight, state: moment.state, cost: moment.cost },
+      });
+    } catch (error) {
+      if (task.isStale()) return;
+      if (error.code === "session_paused") return pause("", null);
+      machine.send(model.comparison ? "keepCompared" : "keep");
+      const gone = momentGone(error.code);
+      patch({
+        notice: { text: momentError(error.code) },
+        keyMoment: gone ? withdrawn(model.keyMoment) : model.keyMoment,
+        comparison: gone ? withdrawn(model.comparison) : model.comparison,
+      });
+    }
+  }
+
+  /** Out of a retry: to the comparison if the turn is taken, or the feedback. */
+  function leaveMoment() {
+    if (!model.retrying) return;
+    if (!model.comparison) return finish();
+    newRun(); // Margaret is still speaking. Her words are in the comparison.
+    player.stop();
+    compare();
+  }
+
+  /** Returns to the feedback the page already has, when the server cannot help. */
+  function keepFeedback(code, changes = {}) {
+    machine.send("keep");
+    player.stop();
+    recorder.release();
+    const gone = momentGone(code);
+    patch({
+      ...changes,
+      retrying: false,
+      comparison: null,
+      draft: null,
+      keyMoment: model.wasPaused ? null : gone ? withdrawn(model.keyMoment) : model.keyMoment,
+      notice: gone && !model.wasPaused ? { text: momentError(code) } : null,
+    });
   }
 
   /** Shows the safety message first. Sound comes second, and only if it can. */
@@ -269,16 +357,25 @@ export function createConversation({ api, recorder, player, onChange }) {
       const result = await api.end(model.sessionId, task.signal);
       if (task.isStale()) return;
       machine.send("done");
-      patch({ feedback: result.feedback, insight: { ...model.insight, cost: result.cost } });
+      patch({
+        feedback: result.feedback,
+        keyMoment: model.wasPaused ? null : result.keyMoment,
+        retrying: false,
+        comparison: null,
+        draft: null,
+        insight: { ...model.insight, cost: result.cost },
+      });
     } catch (error) {
       if (task.isStale()) return;
       if (LOST[error.code]) return lose(error.code);
+      if (model.feedback) return keepFeedback(error.code);
       machine.send("fail");
       patch();
     }
   }
 
   function lose(code, changes = {}) {
+    if (model.feedback) return keepFeedback(code, changes);
     machine.send("lose");
     player.stop();
     recorder.release();
@@ -391,6 +488,8 @@ export function createConversation({ api, recorder, player, onChange }) {
     resume,
     finish,
     restart,
+    tryMoment,
+    leaveMoment,
     allowMic,
     pressTalk,
     releaseTalk,

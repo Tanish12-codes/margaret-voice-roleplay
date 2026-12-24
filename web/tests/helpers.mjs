@@ -9,13 +9,14 @@ export const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
 /** The real controller, with a silent player and no microphone. */
 export function page({ api, recorder = {} } = {}) {
   let model;
+  const player = { unlock() {}, stop() {}, play: async () => "played" };
   const conversation = createConversation({
     api: api ?? createApi({ transport: createFakeTransport(new URLSearchParams("delay=0")) }),
     recorder: { release() {}, cancel() {}, isOpen: () => true, ...recorder },
-    player: { unlock() {}, stop() {}, play: async () => "played" },
+    player,
     onChange: (next) => (model = next),
   });
-  return { conversation, model: () => model };
+  return { conversation, player, model: () => model };
 }
 
 export async function started(options) {

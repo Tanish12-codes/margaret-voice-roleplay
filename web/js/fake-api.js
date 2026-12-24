@@ -9,12 +9,14 @@
 //   audio=tone        send a short generated sound in audio_b64
 //   audio=broken      send audio that cannot be decoded
 //   code=tea          ask for this access code before starting
+//   turns=5           allow this many turns in a session
 //   busy=1            refuse new sessions, as if too many had been started
 //   down=1            every request fails, as if the server were offline
 // Typed messages that force one outcome:
 //   !distress !ended !slow !stall !network !no_speech !bad_audio !provider_error
 //   !session_paused !session_ended !session_not_found !rate_limited !turn_limit
 //   !stall    never answers the first time, and answers when sent again
+//   !expire   the session is gone once its feedback has been sent
 //   !endfail  makes the next request for feedback fail
 
 const STATUS_FOR = {
@@ -27,6 +29,7 @@ const STATUS_FOR = {
   access_code: 401,
   rate_limited: 429,
   turn_limit: 409,
+  retry_unavailable: 409,
 };
 
 const TONES = {
@@ -144,9 +147,25 @@ function feedbackFor(turns) {
   };
 }
 
+/** The turn where trust fell most, or null. */
+function keyMomentOf(session) {
+  if (session.everPaused) return null;
+  const drop = (turn) => turn.trust_before - turn.trust_after;
+  const worst = session.turns.reduce((a, b) => (a && drop(a) >= drop(b) ? a : b), null);
+  return worst && drop(worst) > 0 ? worst : null;
+}
+
+function noteFor(first, second) {
+  const change = ({ trust_before: before, trust_after: after }) => after - before;
+  return change(second) > change(first)
+    ? "This time she had more room to answer, and it showed in her trust."
+    : "That was a hard moment, and it did not get easier this time. A slower, more open question may help.";
+}
+
 export function createFakeTransport(params = new URLSearchParams()) {
   const delay = Number(params.get("delay") ?? 900);
   const audioMode = params.get("audio");
+  const turnLimit = Number(params.get("turns") ?? Infinity);
   const sessions = new Map();
   let endShouldFail = false;
 
@@ -159,7 +178,7 @@ export function createFakeTransport(params = new URLSearchParams()) {
       });
     });
 
-  function reply(session, text, { studentText = null, speaker = "margaret" } = {}) {
+  function reply(session, text, { studentText = null, speaker = "margaret", retry = null } = {}) {
     const audio =
       audioMode === "tone" ? toneBase64() : audioMode === "broken" ? btoa("not audio") : null;
     return json({
@@ -174,46 +193,108 @@ export function createFakeTransport(params = new URLSearchParams()) {
       // Made-up figures, there only so that the panel has something to show.
       timings_ms: { stt: 310, classify: 180, reply: 640, tts: 290, total: 1420 },
       cost_usd: session.cost,
+      retry,
+    });
+  }
+
+  const canRetry = (session) => !session.everPaused && session.turnsTaken < turnLimit;
+
+  const attempt = ({ text, reply_text, trust_before, trust_after }) =>
+    ({ student_text: text, reply_text, trust_before, trust_after });
+
+  function setTrust(session, trust, tone) {
+    session.tone = tone;
+    session.trust = Math.min(100, Math.max(0, trust));
+    session.mood = moodFor(session.trust, tone);
+  }
+
+  /** The one turn of a retry. The original turns are left as they were. */
+  function takeRetry(session, text) {
+    const first = keyMomentOf({ turns: session.turns });
+    const tone = toneOf(text);
+    setTrust(session, first.trust_before + TRUST_CHANGE[tone], tone);
+    const line = LINES[tone].find((option) => option !== first.reply_text);
+    const second = {
+      text,
+      reply_text: line,
+      trust_before: first.trust_before,
+      trust_after: session.trust,
+    };
+    session.retrying = false;
+    session.status = "ended";
+    return reply(session, line, {
+      studentText: text,
+      retry: {
+        first: attempt(first),
+        second: attempt(second),
+        better: second.trust_after - second.trust_before > first.trust_after - first.trust_before,
+        note: noteFor(first, second),
+        can_retry: canRetry(session),
+      },
     });
   }
 
   function takeTurn(session, text) {
     session.cost += 0.0012;
+    session.turnsTaken += 1;
     if (DISTRESS.test(text) || text === "!distress") {
       session.status = "paused_distress";
+      session.everPaused = true;
       return reply(
         session,
         "Let’s pause the role-play here. It sounds as though this has been hard for you. Please stop and speak with your trainer now. They can help.",
         { studentText: text, speaker: "system" },
       );
     }
+    if (session.retrying) return takeRetry(session, text);
     const tone = toneOf(text);
-    session.turns.push({ text, tone });
-    session.tone = tone;
-    session.trust = Math.min(100, Math.max(0, session.trust + TRUST_CHANGE[tone]));
-    session.mood = moodFor(session.trust, tone);
+    const taken = { text, tone, margaret_before: session.lastLine, trust_before: session.trust };
+    setTrust(session, session.trust + TRUST_CHANGE[tone], tone);
+    taken.trust_after = session.trust;
+    session.turns.push(taken);
     session.name ??= text.match(/\b(?:my name is|my name's|i'm|i am) ([A-Z][a-z]+)\b/)?.[1];
 
     if (text === "!ended") {
       session.status = "ended";
-      return reply(session, "I think I’ll have a rest now. Goodbye, dear.", { studentText: text });
+      taken.reply_text = "I think I’ll have a rest now. Goodbye, dear.";
+      return reply(session, taken.reply_text, { studentText: text });
     }
     const lines = LINES[tone];
     let line = lines[(session.used[tone] = (session.used[tone] ?? -1) + 1) % lines.length];
     if (session.turns.length === 4 && session.name) {
       line = `${session.name}, wasn’t it? You did tell me. ${line}`;
     }
+    taken.reply_text = line;
+    session.lastLine = line;
     return reply(session, line, { studentText: text });
+  }
+
+  function reopen(session) {
+    if (session.status === "paused_distress") return failure("session_paused");
+    const moment = session.status === "ended" || session.retrying ? keyMomentOf(session) : null;
+    if (!moment) return failure("retry_unavailable");
+    if (!canRetry(session)) return failure("turn_limit");
+    session.retrying = true;
+    session.status = "active";
+    setTrust(session, moment.trust_before, "neutral");
+    return json({
+      session_id: session.id,
+      status: "active",
+      state: { trust: session.trust, mood: session.mood, tone: session.tone },
+      margaret_before: moment.margaret_before,
+      cost_usd: session.cost,
+    });
   }
 
   async function turn(form, signal) {
     const session = sessions.get(form.get("session_id"));
     if (!session) return failure("session_not_found");
-    if (session.status === "paused_distress") return failure("session_paused");
-    if (session.status === "ended") return failure("session_ended");
-    // There is no speech recognition here, so a recording gets a sample line.
     const turnId = form.get("turn_id");
     if (turnId && turnId === session.lastTurn?.id) return session.lastTurn.response.clone();
+    if (session.status === "paused_distress") return failure("session_paused");
+    if (session.status === "ended") return failure("session_ended");
+    if (session.turnsTaken >= turnLimit) return failure("turn_limit");
+    // There is no speech recognition here, so a recording gets a sample line.
     const text = form.has("audio")
       ? SPOKEN[session.spoken++ % SPOKEN.length]
       : String(form.get("text") ?? "");
@@ -225,6 +306,7 @@ export function createFakeTransport(params = new URLSearchParams()) {
       await wait(600_000, signal);
     }
     if (text === "!endfail") endShouldFail = true;
+    if (text === "!expire") session.expires = true;
     const code = text.slice(1);
     if (text.startsWith("!") && Object.hasOwn(STATUS_FOR, code)) {
       if (code === "session_paused") session.status = "paused_distress";
@@ -256,12 +338,12 @@ export function createFakeTransport(params = new URLSearchParams()) {
         turns: [],
         used: {},
         spoken: 0,
+        turnsTaken: 0,
+        lastLine:
+          "Oh, hello. Are you the new one? If it’s about that shower, I don’t want it today, thank you.",
       };
       sessions.set(session.id, session);
-      return reply(
-        session,
-        "Oh, hello. Are you the new one? If it’s about that shower, I don’t want it today, thank you.",
-      );
+      return reply(session, session.lastLine);
     }
     if (path === "/api/turn") return turn(body, signal);
 
@@ -270,18 +352,28 @@ export function createFakeTransport(params = new URLSearchParams()) {
     if (path === "/api/resume") {
       if (session.status === "ended") return failure("session_ended");
       session.status = "active";
-      return reply(session, "Oh, there you are. I was just looking out at the garden.");
+      session.lastLine = "Oh, there you are. I was just looking out at the garden.";
+      return reply(session, session.lastLine);
     }
+    if (path === "/api/retry") return reopen(session);
     if (path === "/api/end") {
       if (endShouldFail) {
         endShouldFail = false;
         return failure("provider_error");
       }
       session.status = "ended";
+      session.retrying = false;
+      if (session.expires) sessions.delete(session.id);
+      const moment = keyMomentOf(session);
       return json({
         session_id: session.id,
         status: "ended",
         feedback: feedbackFor(session.turns),
+        key_moment: moment && {
+          margaret_before: moment.margaret_before,
+          ...attempt(moment),
+          can_retry: canRetry(session),
+        },
         cost_usd: session.cost,
       });
     }

@@ -64,6 +64,28 @@ export const feedbackLead = (wasPaused) =>
     ? "There is no need to read this now, or at all."
     : "Three things to take into your next conversation. Margaret agreeing to the shower is not the measure of success.";
 
+const MOMENT_ERRORS = {
+  turn_limit: "This session has used all of its turns, so that moment cannot be tried again.",
+  rate_limited: "Too many messages have been sent in a short time. Wait a minute, then try again.",
+  closed: "That moment can no longer be tried again, but your feedback is still here.",
+};
+const CLOSED = new Set(["session_not_found", "session_ended", "retry_unavailable"]);
+
+export const momentError = (code) =>
+  CLOSED.has(code)
+    ? MOMENT_ERRORS.closed
+    : (MOMENT_ERRORS[code] ?? "We could not go back to that moment. Check your connection, then try again.");
+
+/** Whether an error means the moment is gone for good. */
+export const momentGone = (code) => CLOSED.has(code) || code === "turn_limit";
+
+/** The change in trust, in words. */
+export const trustChange = ({ trustBefore, trustAfter }) => {
+  const [from, to] = [trustBefore, trustAfter].map(Math.round);
+  if (from === to) return `Her trust stayed at ${to}.`;
+  return `Her trust went ${to > from ? "up" : "down"} by ${Math.abs(to - from)}, from ${from} to ${to}.`;
+};
+
 export const LOST = {
   session_not_found: {
     title: "This session is no longer available",

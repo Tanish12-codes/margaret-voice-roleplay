@@ -663,7 +663,8 @@ h1:focus {
   }
 
   /* Make room for a message, so it never covers what Margaret said. */
-  .stage:has(#notice:not([hidden])) .scene {
+  .stage:has(#notice:not([hidden])) .scene,
+  .stage:has(#moment-hint:not([hidden])) .scene {
     height: 6.5rem;
     min-height: 0;
   }
@@ -829,6 +830,77 @@ h1:focus {
   content: "”";
 }
 
+/* The key moment, and the two attempts at it */
+
+.moment,
+.attempt {
+  display: grid;
+  align-content: start;
+  gap: 1rem;
+  padding: clamp(1.1rem, 2.5vw, 1.8rem);
+  background: var(--linen);
+  border-radius: var(--radius);
+}
+
+.moment {
+  justify-items: start;
+}
+
+.moment h2,
+.attempt h2 {
+  font-size: 1.4rem;
+  line-height: 1.2;
+}
+
+.moment h2:focus {
+  outline: none; /* Focused by script, not a control. */
+}
+
+.attempts {
+  display: grid;
+  gap: 1rem;
+}
+
+.exchange {
+  display: grid;
+  gap: 0.8rem;
+}
+
+.exchange dt {
+  font-size: 0.95rem;
+  font-weight: 700;
+}
+
+.exchange dd {
+  overflow-wrap: anywhere;
+}
+
+.exchange-student dt {
+  color: var(--leaf);
+}
+
+.exchange-margaret dt {
+  color: var(--plum);
+}
+
+.exchange-margaret dd {
+  font-family: var(--voice);
+  font-size: 1.15rem;
+  line-height: 1.4;
+}
+
+.trust-change {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.moment-hint {
+  padding: 0.7rem var(--gap) 0;
+  font-size: 0.95rem;
+  font-weight: 600;
+  background: var(--linen);
+}
+
 .feedback footer {
   display: flex;
   flex-wrap: wrap;
@@ -838,6 +910,12 @@ h1:focus {
 
 [data-insight="false"] .feedback-cost {
   display: none;
+}
+
+@media (min-width: 620px) {
+  .attempts {
+    grid-template-columns: 1fr 1fr;
+  }
 }
 
 @media (min-width: 760px) {
