@@ -174,9 +174,12 @@ together, with one sentence comparing them. They can try again or finish.
 
 Nothing is written to disk. A live session is held in the server's memory. When it
 ends, its transcript is cleared, except for the key moment and the lines before it,
-which a retry needs. Those are kept for at most 10 minutes after they were last
-used, or until the server restarts. While a retry is open, the usual session time
-applies. If there is no key moment, no conversation is kept.
+which a retry needs. If there is no key moment, only the feedback is kept, which may
+quote a few of the student's words. The latest retry is also held, until the student
+finishes or tries again.
+
+All of this is kept for at most 10 minutes after it was last used, or until the
+server restarts. While a retry is open, the usual session time applies.
 
 This covers this server only. The outside services have their own rules for what
 they keep.

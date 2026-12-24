@@ -25,7 +25,7 @@ None of these sources tested this prototype.
 - Distress detection can miss real distress, so keep a trainer nearby. The word check caught only 4 of 12 unseen distressed lines. The model normally covers the gap, but not when it is down.
 - Margaret may still recall a promise nobody made, if it is unusually worded.
 - One scenario, in English. Accents, quiet speech and noise may cause transcription errors.
-- A server restart ends every session. After a session, only the key moment and the lines before it stay in memory, for up to 10 minutes.
+- A server restart ends every session. After a session, only the feedback, the key moment and the lines before it stay in memory, for up to 10 minutes.
 - What students say goes to Deepgram, Gemini and, when used, Groq, so no real personal details.
 
 ## Cost per session and speed
