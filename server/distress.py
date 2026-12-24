@@ -312,9 +312,9 @@ _NOT_WORRYING = re.compile(
 
 # Only ever used with the word check. The rest of what they said is still looked at.
 _EVERYDAY = re.compile(
-    r"\bdying of (boredom|thirst|laughter|curiosity)\b|\bdying for an? (tea|coffee|cuppa|cup|drink|break)\b"
-    r"|\bmy mum('s| is) the same,? (and )?she (also |always )?(hates|likes|loves|can't stand|doesn't like)"
-    r" (the |a |her |being )?(cold|heat|warm|rain|showers?|baths?|mornings?|tea)\b"
+    r"\bdying of boredom\b"
+    r"|(?:^|(?<=[.,!?;])) *my mum('s| is) the same,? (and )?she (also |always )?(hates|likes|loves|can't stand|doesn't like)"
+    r" (the |a |her |being )?(cold|heat|warm|rain|showers?|baths?|mornings?|tea)(?= *(?:$|[.,!?;]))"
 )
 
 # Before a match: someone else's words, or a "what if", not how the student is.

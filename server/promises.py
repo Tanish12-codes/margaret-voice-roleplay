@@ -106,6 +106,8 @@ _THING = (
     r"|lunch|blankets?|cardigan|jumper|shawl|slippers|socks|towels?|robe|gown|pillow|cushion|glasses|book"
     r"|magazine|paper|newspaper|letters?|photos?|radio|music|heater|water|flowers|tablets|call|visit)"
 )
+# She may ask for her own glasses. Asking where her tea is says someone is bringing it.
+_EXPECTED = r"(?:that|those|the|my(?= (?:\w+ ){0,3}(?:tea|cuppa|coffee|cocoa|biscuits?|toast)\b))"
 _MINE = r"(?:me|my|that|those|the)"
 _WOULD = (
     r"(?:you|we)(?:'d|'ll| would| will| could| can| won't| wouldn't| were going to|'re going to)\b"
@@ -140,7 +142,7 @@ _COMMITMENTS = tuple(
         rf"\bwait(?:ing|ed) (?:\w+ )?(?:on|for) (?:you\b|your\b|that\b|those\b|(?:\w+ ){{0,3}}{_THING}\b)",
         (
             rf"\b(?:looking forward to|sign of|news of|word on|luck with|happened to|what about|how about|where's"
-            rf"|where is|where are|where did|how's|how is) (?:that|those|my|the) (?:\w+ ){{0,3}}{_THING}\b"
+            rf"|where is|where are|where did|how's|how is) {_EXPECTED} (?:\w+ ){{0,3}}{_THING}\b"
         ),
         rf"\b(?:is|are|isn't|aren't) (?:my|that|the|those) (?:\w+ ){{0,3}}{_THING} (?:coming|ready|on its way|here yet)\b",
         rf"\b(?:did|didn't|have|haven't) you (?:\w+ )?{_BROUGHT} (?:\w+ )?{_MINE}\b",

@@ -19,6 +19,8 @@ from server.models import (
 )
 from server.providers.mock import MockModel
 
+from tests import unseen_lines
+
 REFUSING = Direction(State())
 BASIN = Direction(State(willingness=Willingness.AGREES), frozenset({Decision.BASIN_WASH}))
 
@@ -139,6 +141,12 @@ def test_a_short_yes_to_a_wash_counts_as_agreeing(text):
         State(willingness=Willingness.AGREES), frozenset({Decision.SHOWER, Decision.BASIN_WASH})
     )
     assert approve(text, ready, Decision.SHOWER, offer).text == text
+
+
+def test_vague_words_never_record_consent():
+    offer = said("Would you like a wash at the basin?")
+    approved = approve("That sounds nice, dear.", BASIN, Decision.UNDECIDED, offer)
+    assert approved == ReplyDraft("That sounds nice, dear.", Decision.UNDECIDED)
 
 
 @pytest.mark.parametrize(
@@ -292,6 +300,9 @@ def test_only_the_sentence_with_the_invented_promise_goes(text):
         "You're very kind to offer.",
         "What did you say your name was?",
         "I forget things, you know.",
+        "Where are my glasses?",
+        "You sound like my daughter.",
+        "Did you see the garden today?",
     ],
 )
 def test_ordinary_talk_is_not_a_claim(text):
@@ -427,6 +438,19 @@ def test_the_stand_in_model_follows_the_same_rule(text):
     asked = "Do you remember what I promised?"
     reply = asyncio.run(MockModel().reply(asked, said(text), REFUSING, CostMeter()))
     assert reply.recall is None
+
+
+# Lines written before these checks existed. The numbers are the first score on them, and
+# the checks were not adjusted afterwards, so the misses are a fair sign of what is left.
+
+
+def test_the_first_score_on_unseen_lines_does_not_slip():
+    met = said(*unseen_lines.UNSEEN_STUDENT)
+    invented = sum(text not in approve(text, lines=met).text for text in unseen_lines.INVENTED)
+    ordinary = sum(approve(text, lines=met).text == text for text in unseen_lines.ORDINARY)
+    agrees = sum(approve(b, lines=said(a)).text != b for a, b in unseen_lines.AGREES)
+    declines = sum(approve(b, lines=said(a)).text == b for a, b in unseen_lines.DOES_NOT_AGREE)
+    assert invented >= 28 and ordinary >= 29 and agrees >= 25 and declines >= 28  # of 30 each
 
 
 # Things she never says

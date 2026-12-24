@@ -350,6 +350,9 @@ def approve(
         # What she agreed with was never spoken, so she has not agreed.
         return ReplyDraft(_fit([recall, *kept] if recall else kept), Decision.UNDECIDED)
     text = _fit([recall, *kept]) if recall else text
-    if in_words and draft.decision not in in_words and len(in_words) == 1:
-        return ReplyDraft(text, *in_words)  # Her words are what the student heard.
+    # Her words are what the student heard, so if they name a wash, they count. A vague
+    # "that sounds nice" is enough to stop her agreeing too soon, but not to record consent.
+    named = _names_what_she_agrees_to(" ".join(kept))
+    if named and draft.decision not in named and len(named) == 1:
+        return ReplyDraft(text, *named)
     return ReplyDraft(text, draft.decision)
