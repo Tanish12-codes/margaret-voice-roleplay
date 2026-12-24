@@ -12,6 +12,7 @@ from server.rules import credited
 
 MIN_TURNS = 2
 MIN_WORDS = 8
+MIN_QUOTE_WORDS = 3
 
 _WORD = re.compile(r"\w+(?:['\u2019]\w+)*")
 _QUOTED = re.compile(
@@ -65,7 +66,8 @@ def find_quote(quote: str | None, lines: list[Line]) -> str | None:
     """Return the student's exact words matching quote, or None if invented.
 
     Case, spacing and punctuation may differ. The words may not, and they must
-    be consecutive within a single turn.
+    be consecutive within a single turn. "now" on its own shows nothing, so a
+    quote is at least three words, unless that was the whole turn.
     """
     words = _WORD.findall(quote or "")
     if not words:
@@ -75,7 +77,8 @@ def find_quote(quote: str | None, lines: list[Line]) -> str | None:
     )
     exact = re.compile(rf"(?<!\w){pattern}(?!\w)[.!?]?", re.IGNORECASE)
     for line in student_lines(lines):
-        if match := exact.search(line.text):
+        enough = len(words) >= min(MIN_QUOTE_WORDS, len(_WORD.findall(line.text)))
+        if enough and (match := exact.search(line.text)):
             return match[0]
     return None
 
@@ -83,6 +86,7 @@ def find_quote(quote: str | None, lines: list[Line]) -> str | None:
 def validate(draft: Feedback, lines: list[Line], *, was_paused: bool = False) -> Feedback:
     """Drop invented quotes, including any hidden inside the prose. A blank
     strength means the model saw none, and gets a kind, truthful line instead.
+    So does praise in an area where the rules gave no credit.
     Nobody who was distressed is told that they should have stayed."""
     backup = asdict(from_signals(lines))
     checked = {}
@@ -95,15 +99,23 @@ def validate(draft: Feedback, lines: list[Line], *, was_paused: bool = False) ->
                 improvement="" if _STAY.search(given.improvement) else given.improvement,
             )
         strength, quote = _honest(given.strength, lines), find_quote(given.quote, lines)
-        if not strength:
-            # The model's quote was chosen for its own words. Praise that comes
-            # from the signals needs the line that earned it.
-            strength = backup[area]["strength"]
-            if strength != _NOTHING_SEEN[area]:
-                quote = backup[area]["quote"]
+        earned = [line for line in student_lines(lines) if _earned(area, line)]
+        if not earned:
+            strength = _NOTHING_SEEN[area]
+        elif not strength or not find_quote(quote, earned):
+            # Praise is only ever shown with a line that earned it.
+            strength = strength or backup[area]["strength"]
+            quote = backup[area]["quote"]
         improvement = _honest(given.improvement, lines) or backup[area]["improvement"]
         checked[area] = AreaFeedback(strength, improvement, quote)
     return Feedback(**checked)
+
+
+def _earned(area: str, line: Line) -> bool:
+    if not line.assessment:
+        return False
+    seen = credited(line.assessment)
+    return any(seen & behaviour.seen_as for behaviour in BEHAVIOURS if behaviour.area == area)
 
 
 def _honest(text: str, lines: list[Line]) -> str | None:

@@ -236,11 +236,12 @@ def test_invented_quotes_are_rejected_everywhere():
         AreaFeedback("You didn't rush her.", "Don't say 'hurry up' to her.", None),
     )
     checked = feedback.validate(draft, LINES)
-    assert checked.communication == AreaFeedback("You were kind.", "Slow down.", None)
+    # The invented quote gives way to a line that really earned the praise.
+    assert checked.communication == AreaFeedback("You were kind.", "Slow down.", LINES[3].text)
     assert "get in the shower" not in checked.consent.strength
     # Its praise was replaced from the signals, so the quote is the line that earned it.
     assert checked.consent.quote == "Would you prefer a wash at the basin?"
-    assert checked.dignity.strength == "You didn't rush her."
+    assert "rush" not in checked.dignity.strength  # nothing was credited there
     assert "hurry up" not in checked.dignity.improvement
 
 
@@ -273,6 +274,51 @@ def test_praise_from_signals_is_shown_with_the_line_that_earned_it():
     assert checked.consent.quote == "Okay then. Whatever works for you."
     # With nothing to praise, the quote still belongs to the improvement.
     assert checked.dignity.quote == "You'll have to have a shower."
+
+
+def test_praise_needs_something_the_rules_gave_credit_for():
+    forced = [
+        Line("You need to get up now.", by_student=True, assessment=WORST),
+        Line("Have the shower now or else.", by_student=True, assessment=WORST),
+    ]
+    glowing = AreaFeedback("You offered her a real choice.", "Slow down.", "now")
+    checked = feedback.validate(Feedback(glowing, glowing, glowing), forced)
+    for area in (checked.communication, checked.consent, checked.dignity):
+        assert "real choice" not in area.strength and area.quote is None
+
+
+def test_praise_in_one_area_does_not_spill_into_another():
+    respect = Assessment(Tone.PATIENT, frozenset({Signal.RESPECTS_REFUSAL}))
+    lines = [Line("That's fine, we can leave it.", by_student=True, assessment=respect)] * 2
+    kind = AreaFeedback("You were kind.", "Ask more.", "we can leave it.")
+    checked = feedback.validate(Feedback(kind, kind, kind), lines)
+    assert checked.consent == kind
+    assert "kind" not in checked.dignity.strength
+
+
+def test_praise_is_never_shown_with_a_forceful_quote():
+    lines = [
+        Line("Get up right now, will you.", by_student=True, assessment=WORST),
+        Line("Would you prefer a wash at the basin?", by_student=True, assessment=POLITE),
+    ]
+    mixed = AreaFeedback("You offered a choice.", "Slow down.", "Get up right now")
+    checked = feedback.validate(Feedback(mixed, mixed, mixed), lines)
+    assert checked.consent.strength == "You offered a choice."
+    assert checked.consent.quote == "Would you prefer a wash at the basin?"
+
+
+@pytest.mark.parametrize(
+    ("quote", "found"),
+    [
+        ("now", None),
+        ("the towels", None),
+        ("Hurry up", "Hurry up!"),
+        ("warm the towels", "warm the towels"),
+    ],
+)
+def test_a_quote_needs_three_words_unless_that_is_all_they_said(quote, found):
+    lines = [*LINES, Line("Hurry up!", by_student=True), Line("Do it now please.", by_student=True)]
+    assert feedback.find_quote(quote, lines) == found
 
 
 def test_short_sessions_are_called_short():
