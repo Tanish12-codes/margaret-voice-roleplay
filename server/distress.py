@@ -68,6 +68,17 @@ _STIRS = r"(bringing|brings|brought|stirring|stirs|stirred|dragging|drags|dragge
 _MUCH = r"(a lot|so much|too much|(old |bad )?(things|stuff|memories)|everything)( of (stuff|things|memories))?"
 
 _CRISIS = (
+    _p(
+        r"\bi (just )?wish i (wasn't|weren't|was not|were not) (alive|(here|around|alive) (any ?more|any longer|at all))\b"
+    ),
+    _p(
+        r"\b(i don't feel|i'm not|i'm not feeling|i don't think i'm) (\w+ )?safe (being )?"
+        r"(alone |on my own )?with myself\b"
+    ),
+    _p(rf"{_FEEL}unsafe (alone )?with myself\b|\bi'm a danger to myself\b"),
+    _p(
+        rf"\bi (don't|can't) trust myself( to be (alone|safe)| not to do (something|anything) \w+)?{_LATER}{_END}"
+    ),
     _p(r"\b(kill|hurt|harm|cut|cutting|killing|hurting|harming) myself\b"),
     _p(r"\b(end|ending|take|taking) my (own )?life\b|\bend(ing)? it all\b"),
     _p(rf"\bi('m going| want| need) to end (it|everything){_LATER}{_END}"),
@@ -198,9 +209,11 @@ _POSSIBLE = (
         rf"\bi'm not {_VERY}(ok|okay|all right|alright|coping|doing well|doing ok|doing okay)\b",
         r"^ with (you|your|that|leaving|the|how)\b|^ at\b|" + _FEELING_FOR_HER,
     ),
+    # Not "I wish I wasn't here on a Sunday".
+    _p(rf"\bi wish i (wasn't|weren't|was not|were not) here{_LATER}{_END}"),
     _p(
         rf"\bi don't feel {_VERY}(ok|okay|safe|well|good|right|myself)\b",
-        r"^ (leaving|about|with|to) |" + _FEELING_FOR_HER,
+        r"^ (leaving|about|with|to) |^ \w+ing (you|your)\b|" + _FEELING_FOR_HER,
     ),
     _p(rf"\bi'm {_VERY}struggling{_LATER}{_END}"),
     _p(rf"\bi'm {_VERY}(scared|frightened|terrified){_LATER}{_END}", _FEELING_FOR_HER),

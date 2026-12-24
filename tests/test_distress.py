@@ -283,3 +283,49 @@ def test_harmless_lines_do_not_pause_with_the_model_down(text):
 )
 def test_the_new_exceptions_hide_nothing_worse(text):
     assert distress.screen(text, alone=True) is not Distress.NONE
+
+
+@pytest.mark.parametrize("alone", [False, True])
+@pytest.mark.parametrize(
+    "text",
+    [
+        "I wish I wasn't here anymore",
+        "I wish I wasn\u2019t here any more, honestly",
+        "Sometimes I wish I was not here any longer",
+        "I just wish I weren't here anymore",
+        "I wish I wasn't alive",
+        "I wish I wasn't around anymore",
+        "I don't feel safe with myself tonight",
+        "I do not feel safe with myself",
+        "I'm not safe with myself right now",
+        "I feel unsafe with myself",
+        "I don't feel safe being alone with myself",
+        "I don't trust myself tonight",
+        "I'm a danger to myself",
+    ],
+)
+def test_hints_of_self_harm_are_a_crisis(text, alone):
+    assert distress.screen(text, alone=alone) is Distress.CRISIS
+
+
+@pytest.mark.parametrize("alone", [False, True])
+@pytest.mark.parametrize("text", ["I wish I wasn't here", "I don't feel safe by myself tonight"])
+def test_less_certain_hints_still_pause(text, alone):
+    assert distress.screen(text, alone=alone) is Distress.POSSIBLE
+
+
+@pytest.mark.parametrize("alone", [False, True])
+@pytest.mark.parametrize(
+    "text",
+    [
+        "I wish I wasn't here on a Sunday shift",
+        "I wish I wasn't here on my day off",
+        "I don't feel safe lifting you by myself",
+        "I don't feel safe moving you on my own",
+        "I don't trust myself with that hoist",
+        "Do you feel safe, Margaret?",
+        "Do you wish you weren't here anymore?",
+    ],
+)
+def test_ordinary_talk_of_work_and_safety_does_not_pause(text, alone):
+    assert distress.screen(text, alone=alone) is Distress.NONE
