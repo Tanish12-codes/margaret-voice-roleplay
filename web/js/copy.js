@@ -57,10 +57,11 @@ export const NOTICES = {
 export const TRAINER_FALLBACK =
   "The role-play has been paused. If anything here has upset you, please stop and talk to your trainer. If you or anyone else is in immediate danger, call emergency services on triple zero, 000, now.";
 
-/** After a pause for distress there is nothing to coach towards. */
+/** After a pause for distress, reading the feedback is optional. It may still hold
+    suggestions, if the student carried on, so this must not say otherwise. */
 export const feedbackLead = (wasPaused) =>
   wasPaused
-    ? "There is no need to read this now. It will not ask anything more of you."
+    ? "There is no need to read this now, or at all."
     : "Three things to take into your next conversation. Margaret agreeing to the shower is not the measure of success.";
 
 export const LOST = {

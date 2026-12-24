@@ -24,3 +24,9 @@ test("after a pause for distress, nothing pushes the student towards another go"
   assert.doesNotMatch(feedbackLead(true), /next|again|try/i);
   assert.match(feedbackLead(false), /next conversation/);
 });
+
+test("after a pause, the lead does not promise what the feedback will leave out", () => {
+  // A student who resumed and carried on gets ordinary suggestions.
+  assert.doesNotMatch(feedbackLead(true), /will not|won't|nothing/i);
+  assert.match(feedbackLead(true), /no need to read this/i);
+});
