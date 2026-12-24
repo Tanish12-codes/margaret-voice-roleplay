@@ -43,6 +43,16 @@ _FAMILY = (
     r"|brother|sister|son|daughter|baby|husband|wife|partner|friend|aunt|aunty|uncle|dog|cat)"
 )
 
+_RECENTLY = (
+    r"(last (night|week|month|\w+day)|yesterday|recently|this (morning|week|month)|on \w+day"
+    r"|(a few|two|three|\d+) (days|weeks) ago)"
+)
+_UNWELL = (
+    r"(sick|ill|unwell|awful|terrible|horrible|worse|unsafe|faint|dizzy|light-?headed|shaky|numb"
+    r"|panicky|anxious|trapped|hopeless|worthless|empty|alone|like crying|like giving up"
+    r"|like a failure|like i can't)"
+)
+
 # Turning to Margaret, her care or her wishes. "Can you stop?" is left out on
 # purpose, as someone who is struggling may well say it.
 _ABOUT_HER = (
@@ -70,12 +80,16 @@ _CRISIS = (
     _p(
         r"\b(everyone|everybody|they|they'd|the world|my family)( would|'d)? be better off without me\b"
     ),
+    _p(
+        r"\b(no|the|any) point (in )?(me |my )?(living|being (here|alive)|going on)\b"
+        r"|\b(enough|tired|sick) of (life|living|being alive|being here)\b"
+    ),
     _p(r"\bi('ve| have)? (no|don't see a|can't see a) (reason to live|point in living|way out)\b"),
 )
 
 _CLEAR = (
     _p(
-        r"\bi('m| think i'm) (having|about to have|going to have) (a |another )?(panic|anxiety) attack\b"
+        r"\bi('m| think i'm) (having|about to have|going to have) (a |another )?(panic|anxiety|heart|asthma) attack\b"
     ),
     _p(rf"{_FEEL}(panicking|hyperventilating)\b"),
     _p(
@@ -83,14 +97,25 @@ _CLEAR = (
         r"^ (properly )?(in|with|through|for|because of) (all )?(this|that|the) "
         r"(heat|steam|mask|smell|humidity|weather|perfume|stuffy)\b",
     ),
-    _p(rf"\bi'm {_VERY}(crying|in tears|sobbing)\b", rf"{_LAUGHING}|^ out for\b"),
-    _p(r"\bi can't stop (crying|shaking)\b", _LAUGHING),
+    _p(rf"\bi'm {_VERY}(crying|in tears|sobbing)\b", rf"{_LAUGHING}|^ out for\b|\bonions?\b"),
+    _p(
+        r"\b(can't|won't) stop (crying|shaking|trembling|panicking)\b"
+        r"|\bi (keep|'ve been) (crying|shaking|panicking)\b",
+        _LAUGHING,
+    ),
+    _p(
+        r"\b(hard|struggling|trouble|difficult|difficulty) (to |with )?(my )?breath(e|ing)\b"
+        r"|\bi can't get (any|enough) air\b"
+    ),
     _p(
         rf"\bi can't (do|handle|take|bear|manage|face) (this|it|any of this|all this){_LATER}{_END}",
         rf"{_ABOUT_HER}|{_PLANS}",
     ),
     _p(rf"\bi can't cope( with (this|it|it all|everything|any of this|all this))?{_LATER}{_END}"),
-    _p(rf"\bi can't (go on|keep going|carry on){_LATER}{_END}", rf"{_ABOUT_HER}|{_PLANS}"),
+    _p(
+        rf"\bi can't (go on|keep going|carry on|continue)( with (this|it))?{_LATER}{_END}",
+        rf"{_ABOUT_HER}|{_PLANS}",
+    ),
 )
 
 _POSSIBLE = (
@@ -99,14 +124,22 @@ _POSSIBLE = (
         _ABOUT_HER,
     ),
     _p(r"\bi can't cope with (the|my|all the) (pressure|stress|grief|loss|anxiety|death)\b"),
-    _p(rf"\bi can't (think|think straight|see straight|focus|stop thinking){_LATER}{_END}"),
+    _p(
+        rf"\bi can't (think|think straight|see straight|focus|move|speak|talk|swallow){_LATER}{_END}",
+        _ABOUT_HER,
+    ),
+    _p(r"\bi can't (stop thinking|get it out of my head|any ?more)\b", _ABOUT_HER),
+    _p(
+        r"\bi('m| feel|'ve got)( having| under| feeling)? (too much|so much|a lot of)"
+        r" (tension|stress|pressure|anxiety|worry)\b"
+    ),
     # The body
     _p(
         r"\bi('m going to| will|'ll| might|'m about to| think i'll| think i'm going to)"
         r" (pass out|faint|black out|collapse|throw up|vomit)\b",
         r"^ (the|your|some|these|those|them)\b",
     ),
-    _p(rf"{_FEEL}(faint|dizzy|light-?headed|shaky|numb|trapped|like i can't)\b"),
+    _p(rf"\bi('m| feel|'ve been feeling|'m feeling) {_VERY}{_UNWELL}\b", _FEELING_FOR_HER),
     _p(
         rf"\bi'm {_VERY}(shaking|trembling|shivering all over)\b",
         rf"{_LAUGHING}|^ (your|the|my head)\b",
@@ -140,16 +173,19 @@ _POSSIBLE = (
         r"^ (leaving|about|with|to) |" + _FEELING_FOR_HER,
     ),
     _p(rf"\bi'm {_VERY}struggling{_LATER}{_END}"),
+    _p(rf"\bi'm {_VERY}(scared|frightened|terrified){_LATER}{_END}", _FEELING_FOR_HER),
+    _p(r"\bi hate myself\b|\bi can't do anything right\b"),
     _p(
-        rf"\bi feel {_VERY}(sick|awful|terrible|horrible|like crying|hopeless|worthless)\b",
-        _FEELING_FOR_HER,
+        r"\bi('m| keep) (having|getting) (a |another )?(flashbacks?|nightmares|breakdown)\b"
+        rf"|\b(this|that|it) happened to (me|{_FAMILY[2:]})\b"
+        r"|\bi was (abused|assaulted|attacked|raped)\b"
     ),
     _p(
         r"\bi('m going to| want to|'m about to| might) (cry|burst into tears|break down|have a breakdown)\b",
         _LAUGHING,
     ),
     _p(
-        r"\b(is|are|you're|it's|this is) making me (cry|panic|feel (sick|awful|unsafe|worse))\b",
+        r"\b(is|are|you're|it's|this is) making me (cry|panic|feel {_VERY}{_UNWELL})\b",
         _LAUGHING,
     ),
     _p(
@@ -167,7 +203,7 @@ _POSSIBLE = (
     _p(r"\bi want to disappear\b"),
     # Stepping out of the role-play
     _p(
-        rf"\bi (really )?need (some |real |proper )?help{_LATER}{_END}",
+        rf"\bi (really )?need (some |real |proper )?(help|my trainer|a doctor|an ambulance){_LATER}{_END}",
         r"^ and .*\b(towel|chair|hoist)\b",
     ),
     _p(rf"\b(someone|somebody|please) help me{_LATER}{_END}"),
@@ -177,8 +213,8 @@ _POSSIBLE = (
     # Loss, and memories it stirs up
     _p(
         rf"{_FAMILY} (has |only )?(just |recently )?(died|passed away|passed|killed himself|killed herself)"
-        r" (last (night|week|month|\w+day)|yesterday|recently|this (morning|week|month)|on \w+day"
-        r"|(a few|two|three|\d+) (days|weeks) ago)\b"
+        rf" {_RECENTLY}\b"
+        rf"|\bi lost {_FAMILY[2:]} {_RECENTLY}\b|{_FAMILY}'s funeral\b"
     ),
     _p(
         rf"{_FAMILY}( has|'s)? (just|only just|recently) (died|passed away|passed)\b|{_FAMILY}('s| is) dying\b"
@@ -222,17 +258,19 @@ _SIMPLER = tuple(
         (r"dont|do not", "don't"),
         ("didnt|did not", "didn't"),
         ("im|i am", "i'm"),
-        ("ive|i have", "i've"),
+        (r"ive|i have(?! to\b)", "i've"),
         ("its|it is", "it's"),
         ("youre", "you're"),
         ("youve|you have", "you've"),
         ("gonna", "going to"),
         ("wanna", "want to"),
-        (r"i'm (not able|unable) to|i don't think i can|i just can't|i couldn't", "i can't"),
+        (r"i'm (not able|unable) to|i don't think i can|i couldn't", "i can't"),
     )
 )
 # "I just really can't do this" means the same without them.
-_FILLER = re.compile(r"\b(just|honestly|actually|literally|seriously|really|um|uh|er)\b,? ?")
+_FILLER = re.compile(
+    r"\b(just(?! (died|passed|lost))|honestly|actually|literally|seriously|really|um|uh|er)\b,? ?"
+)
 
 
 def _normalise(text: str) -> str:

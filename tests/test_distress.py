@@ -74,6 +74,8 @@ def test_crisis_stays_crisis(text):
         "I can't breathe in here",
         "I can't cope with this",
         "I'm crying",
+        "I have to get out of here",
+        "My nan just died",
     ],
 )
 def test_the_exceptions_do_not_swallow_a_call_for_help(text):
