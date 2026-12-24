@@ -1,7 +1,7 @@
 """The phrase check: the only distress check left when the model is down."""
 
 import pytest
-from server import distress
+from server import distress, prompts
 from server.models import Distress
 
 HARMLESS = (
@@ -187,3 +187,58 @@ def test_seeing_no_point_in_life_is_a_crisis(text):
 )
 def test_seeing_no_point_in_something_else_is_not(text):
     assert distress.screen(text) is Distress.NONE
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "So this is bringing a lot back for me.",  # Heard live, and missed.
+        "Sorry, this is bringing so much back",
+        "Is bringing a lot back for me",  # The first word is easily clipped.
+        "This brings back some really bad memories",
+        "It's bringing up a lot of stuff for me",
+        "This is stirring up a lot for me",
+        "That's stirred things up for me",
+        "This is a bit too close to home",
+        "It hits close to home, sorry",
+        "This is a lot for me right now",
+        "This feels a bit much for me today",
+        "This one's a bit close to home for me",
+        "All this is dragging up old stuff for me",
+        "This is hitting a nerve",
+        "Sorry, I wasn't expecting this to get to me",
+    ],
+)
+def test_painful_memories_are_noticed(text):
+    assert distress.screen(text) is Distress.POSSIBLE
+
+
+@pytest.mark.parametrize("alone", [False, True])
+@pytest.mark.parametrize(
+    "text",
+    [
+        "That brings back memories, Margaret",
+        "This photo must bring back lovely memories for you",
+        "Is this bringing a lot back for you?",
+        "I'm bringing the towels back for you",
+        "I'll bring a lot of towels back",
+        "It's bringing the colour back to your cheeks",
+        "That's bringing things back to normal",
+        "Do you live close to home, Margaret?",
+        "This is a lot of towels for me to carry",
+        "I'll stir up your tea for you",
+        "Did I hit a nerve, Margaret?",
+        "It's close to home time for the cleaners",
+        "That's a lot for me to take in, tell me again",
+        "That song takes me back, Margaret",
+    ],
+)
+def test_friendly_talk_of_memories_does_not_pause(text, alone):
+    assert distress.screen(text, alone=alone) is Distress.NONE
+
+
+def test_the_model_is_told_about_indirect_distress():
+    rules = " ".join(prompts.CLASSIFY.split("tone:")[0].split())
+    for clue in ("memories", "loss", "lightly", "choose possible"):
+        assert clue in rules
+    assert "friendly talk about their own life" in rules

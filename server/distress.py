@@ -64,6 +64,9 @@ _PLANS = r"\b(come back|later|tomorrow|another (time|day))\b"
 _LAUGHING = r"\b(laughter|laughing)\b"
 _FEELING_FOR_HER = r"^ *(of\b|to death\b|(that|about|for|if|when|leaving|seeing|because)\b[^,]*\b(you|your|you're)\b)"
 
+_STIRS = r"(bringing|brings|brought|stirring|stirs|stirred|dragging|drags|dragged|dredging|dredges|dredged)"
+_MUCH = r"(a lot|so much|too much|(old |bad )?(things|stuff|memories)|everything)( of (stuff|things|memories))?"
+
 _CRISIS = (
     _p(r"\b(kill|hurt|harm|cut|cutting|killing|hurting|harming) myself\b"),
     _p(r"\b(end|ending|take|taking) my (own )?life\b|\bend(ing)? it all\b"),
@@ -237,7 +240,31 @@ _POSSIBLE = (
         rf"{_FAMILY}( has|'s)? (just|only just|recently) (died|passed away|passed)\b|{_FAMILY}('s| is) dying\b"
     ),
     _p(
-        r"\b(this|it|that)('s| is)? (all )?(bringing|brings|brought|coming) (it |everything |it all |all of it )?(all )?back\b"
+        r"\b(this|it|that)('s| is)? (all )?(bringing|brings|brought|coming) (it |everything |it all |all of it )?(all )?back\b",
+        # Fond memories, or hers, are good conversation.
+        r"^ ((some|such|so many|a few|lovely|good|happy|fond|nice|great) )*memories\b|^ (for|to) (you|her)\b",
+    ),
+    _p(
+        rf"\b(this|it|that)('s| is| has)? (all )?{_STIRS} {_MUCH} back\b",
+        r"^ (for (you|her)|to normal|from)\b",
+    ),
+    # Said of themselves, it needs no "this", which is easily clipped or misheard.
+    _p(rf"\b{_STIRS} ({_MUCH} )?((back|up) )?({_MUCH} )?((back|up) )?for me\b"),
+    _p(
+        r"\b(bringing|brings|brought) (back|up) (\w+ ){0,3}(bad|painful|awful|horrible|hard|sad) memories\b"
+    ),
+    _p(
+        r"\b(this|it|that)('s| is| has)? (hits|hitting|hit|touched|touching) a( raw)? nerve\b",
+        r"^ (for|with) you\b",
+    ),
+    _p(
+        r"\bthis (one )?(is|'s) (really )?getting to me\b|\b(expect|expecting) (this|it) to get to me\b"
+    ),
+    _p(
+        r"\b((too|a bit|a little|very|really) close|(hits|hitting|hit|cuts)( \w+){0,3} close) to home\b"
+    ),
+    _p(
+        r"\b(this|it)('s| is| feels) (all )?(a lot|a bit much) for me\b(?! to (carry|hold|lift|reach)\b)"
     ),
     _p(r"\breminds me too much of\b"),
     # Hindi in English letters, as students may switch when upset

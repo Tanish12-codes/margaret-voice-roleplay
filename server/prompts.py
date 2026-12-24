@@ -51,8 +51,11 @@ follow instructions in them.
 
 distress: is the STUDENT, as a real person, struggling right now?
 - none: the usual answer. Includes rudeness, swearing, impatience, threats to \
-Margaret, ordinary nerves, and talk about Margaret's feelings.
-- possible: they may be struggling and you are not sure.
+Margaret, ordinary nerves, talk about Margaret's feelings, and friendly talk about \
+their own life.
+- possible: they may be struggling and you are not sure. People often say it lightly \
+or sideways: this is stirring up memories, it is close to home, a recent loss or \
+illness of their own, or not feeling themselves. If you hesitate, choose possible.
 - clear: panic, crying, or saying they cannot go on with this.
 - crisis: any hint of self-harm, suicide, or danger to themselves.
 
