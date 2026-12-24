@@ -19,12 +19,12 @@ _KIND = {
     Signal.EXPLAINS: "explained what you meant",
 }
 _PRESSING = {
-    Signal.THREATENS: "it held a threat",
-    Signal.DECEIVES: "it was not quite honest with her",
-    Signal.IGNORES_REFUSAL: "it passed over her no",
-    Signal.BELITTLES: "it talked down to her",
-    Signal.ORDERS: "it gave her an order",
-    Signal.RUSHES: "it hurried her",
+    Signal.THREATENS: "your words held a threat",
+    Signal.DECEIVES: "your words were not quite honest",
+    Signal.IGNORES_REFUSAL: "your words passed over her no",
+    Signal.BELITTLES: "your words talked down to her",
+    Signal.ORDERS: "your words gave her an order",
+    Signal.RUSHES: "your words hurried her",
 }
 _LEFT_OUT = {
     Signal.THREATENS: "left out the threat",
