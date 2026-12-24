@@ -13,11 +13,28 @@ validated and has not been reviewed by aged care trainers. See the
 
 You need Python 3.11 or later.
 
-```sh
+Windows PowerShell:
+
+```powershell
 python -m venv .venv
-source .venv/bin/activate        # Windows PowerShell: .venv\Scripts\Activate.ps1
+.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
-cp .env.example .env             # then add your Deepgram and Gemini keys, and Groq if you use it
+Copy-Item .env.example .env
+```
+
+macOS or Linux:
+
+```sh
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+cp .env.example .env
+```
+
+Add your Deepgram and Gemini keys to `.env`, and a Groq key if you use it. Then,
+on any system:
+
+```sh
 uvicorn server.main:app
 ```
 
@@ -56,17 +73,35 @@ Open <http://localhost:5173/?fake=1>. You can add these to the address:
 | `&delay=8000` | Wait this many milliseconds before each reply |
 | `&audio=tone` | Send a short hum as `audio_b64`, instead of using browser speech |
 | `&audio=broken` | Send audio that cannot be played |
+| `&code=tea` | Ask for this access code before starting |
+| `&busy=1` | Refuse new sessions, as if too many had been started |
 | `&down=1` | Behave as if the server were offline |
 
 Typing one of these as a message forces that outcome: `!distress`, `!slow`, `!stall`,
 `!network`, `!ended`, `!endfail`, `!no_speech`, `!bad_audio`, `!provider_error`,
-`!session_paused`, `!session_ended`, `!session_not_found`.
+`!session_paused`, `!session_ended`, `!session_not_found`, `!rate_limited`,
+`!turn_limit`.
 
 ### Tests
 
+Server tests, in Windows PowerShell. The setting lasts until you close the window
+or run `Remove-Item Env:MOCK`:
+
+```powershell
+$env:MOCK=1
+python -m pytest
+```
+
+Server tests, on macOS or Linux:
+
 ```sh
-MOCK=1 python -m pytest              # server
-node --test "web/tests/*.test.mjs"   # page logic, Node 22 or later
+MOCK=1 python -m pytest
+```
+
+Page tests, on any system with Node 22 or later:
+
+```sh
+node --test "web/tests/*.test.mjs"
 ```
 
 ## How it fits together
@@ -126,7 +161,9 @@ docker run --rm -p 8000:8000 --env-file .env margaret
 
 ## Limitations
 
-- Sessions are lost when the server restarts or the page is reloaded.
+- Sessions are lost when the server restarts or the page is reloaded. The browser
+  asks before leaving a live session, except on the distress screen.
+- One recording can last up to a minute. It counts down, then sends by itself.
 - One server process only, which suits a demo and not a whole class.
 - Distress detection can be wrong either way. Keep a trainer within reach.
 - Without server audio, the voice depends on what the browser has installed.
