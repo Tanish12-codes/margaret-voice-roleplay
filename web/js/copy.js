@@ -49,7 +49,7 @@ export const NOTICES = {
   startFailed: "The session could not start. Check your connection, then try again.",
   codeNeeded: "Enter the access code you were given, then start again.",
   codeWrong: "That access code did not work. Check it, then try again.",
-  startLimited: "Too many sessions have been started in a short time. Wait a minute, then try again.",
+  startLimited: "Too many sessions have been started from this network. Please try again later, or tell your trainer.",
   serverDown: "The practice server is not answering at the moment. You may not be able to start yet.",
   resumeFailed: "The role-play could not resume. Try again, or end the session.",
 };
