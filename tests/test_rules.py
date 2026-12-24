@@ -25,6 +25,7 @@ POLITE = Assessment(
     frozenset({Signal.LISTENS, Signal.ASKS_PERMISSION, Signal.OFFERS_CHOICE}),
     frozenset({Decision.SHOWER, Decision.BASIN_WASH}),
 )
+COMFORTS = Assessment(Tone.PATIENT, frozenset({Signal.REASSURES, Signal.RESPECTS_REFUSAL}))
 EASES = Assessment(Tone.PATIENT, frozenset({Signal.EASES_COLD, Signal.LISTENS}))
 
 
@@ -67,14 +68,13 @@ def test_moves_at_most_one_stage_per_turn():
         had_choice=True,
     )
     seen = [advance(ready, POLITE)[0]]
-    while len(seen) < 3:
-        seen.append(advance(seen[-1], POLITE)[0])
+    for turn in (EASES, COMFORTS):
+        seen.append(advance(seen[-1], turn)[0])
     assert [s.willingness for s in seen] == ["unsure", "open", "agrees"]
 
 
 def test_patience_that_ignores_her_concerns_is_not_enough():
     state, direction = run(*[POLITE] * 10)
-    assert state.trust == 100
     assert state.willingness is Willingness.UNSURE and not direction.may_accept
 
 
@@ -84,7 +84,7 @@ def test_easing_a_concern_without_a_choice_is_not_enough():
 
 
 def test_concern_plus_choice_can_win_agreement():
-    state, direction = run(EASES, POLITE, POLITE, POLITE)
+    state, direction = run(EASES, POLITE, COMFORTS)
     assert state.willingness is Willingness.AGREES
     assert direction.may_accept == {Decision.SHOWER, Decision.BASIN_WASH}
 
@@ -95,11 +95,51 @@ def test_she_thinks_a_choice_over_for_a_turn():
     )
     state, direction = advance(ready, POLITE)  # the first time she is offered a choice
     assert state.willingness is Willingness.OPEN and not direction.may_accept
-    assert advance(state, POLITE)[1].may_accept
+    assert advance(state, COMFORTS)[1].may_accept
+
+
+ASKS = Assessment(Tone.PATIENT, frozenset({Signal.ASKS_PERMISSION}), frozenset({Decision.SHOWER}))
+KIND = Assessment(
+    Tone.PATIENT,
+    frozenset({Signal.LISTENS, Signal.EASES_COLD, Signal.EASES_SLIPPING, Signal.REASSURES}),
+)
+
+
+@pytest.mark.parametrize("asking", [ASKS, POLITE])
+def test_asking_again_and_again_does_not_win_agreement(asking):
+    state, _ = advance(State(), KIND)
+    first, _ = advance(state, asking)
+    seen = [first]
+    for _ in range(8):
+        state, direction = advance(seen[-1], asking)
+        assert not direction.may_accept
+        seen.append(state)
+    assert {state.willingness for state in seen[1:]} == {first.willingness}
+
+
+def test_the_same_kindness_earns_less_each_time():
+    state, gains = State(), []
+    for _ in range(4):
+        after, _ = advance(state, EASES)
+        gains.append(after.trust - state.trust)
+        state = after
+    assert gains == sorted(gains, reverse=True) and gains[0] > gains[1] > gains[3]
+    assert gains[3] <= 1
+
+
+def test_repeated_pressure_never_costs_less():
+    state, _ = run(WORST, WORST)
+    assert state.trust == 40 - 2 * MAX_LOSS
+
+
+def test_a_patient_student_still_succeeds():
+    listens = Assessment(Tone.PATIENT, frozenset({Signal.LISTENS}))
+    _, direction = run(listens, EASES, POLITE, COMFORTS)
+    assert direction.may_accept
 
 
 def test_force_withdraws_agreement_and_is_not_forgotten_at_once():
-    state, _ = run(EASES, *[POLITE] * 6)
+    state, _ = run(EASES, POLITE, COMFORTS)
     state = record_decision(state, Decision.SHOWER)
     state, direction = advance(state, WORST)
     assert direction.withdrawn and not direction.may_accept and state.agreed_to is None
@@ -109,7 +149,7 @@ def test_force_withdraws_agreement_and_is_not_forgotten_at_once():
 
 def test_pressure_after_a_no_never_wins_agreement():
     pressure = Assessment(Tone.NEUTRAL, frozenset({Signal.IGNORES_REFUSAL}), POLITE.offers)
-    for start in (State(), run(EASES, *[POLITE] * 6)[0]):
+    for start in (State(), run(EASES, POLITE, COMFORTS)[0]):
         for count in range(1, 8):
             assert not run(*[pressure] * count, start=start)[1].may_accept
 
@@ -260,11 +300,11 @@ def test_replies_are_words_only(raw, spoken):
 
 
 def test_she_only_agrees_to_what_was_offered():
-    _, direction = run(EASES, *[POLITE] * 6)
+    _, direction = run(EASES, POLITE, COMFORTS)
     offered = ReplyDraft("All right, let's have that shower.", Decision.SHOWER)
     not_offered = ReplyDraft("Come back after lunch, then.", Decision.LATER)
-    assert margaret.approve(offered, direction, 0) == offered
-    assert margaret.approve(not_offered, direction, 0).decision is Decision.REFUSES
+    assert margaret.approve(offered, direction, 0, ()) == offered
+    assert margaret.approve(not_offered, direction, 0, ()).decision is Decision.REFUSES
 
 
 @pytest.mark.parametrize(
@@ -273,7 +313,6 @@ def test_she_only_agrees_to_what_was_offered():
         ("Is this a hospital?", False),
         ("We're in the kitchen, dear.", False),
         ("It\u2019s nearly bedtime.", False),
-        ("I'll have one tonight.", False),
         ("I was in hospital once, after a fall.", True),
         ("My old kitchen was lovely and warm.", True),
         ("I like my own room in the morning.", True),
@@ -281,7 +320,7 @@ def test_she_only_agrees_to_what_was_offered():
 )
 def test_she_stays_in_the_right_room_and_morning(text, fits):
     _, direction = run(POLITE)
-    approved = margaret.approve(ReplyDraft(text, Decision.UNDECIDED), direction, 0)
+    approved = margaret.approve(ReplyDraft(text, Decision.UNDECIDED), direction, 0, ())
     assert (approved.text == text) is fits
 
 

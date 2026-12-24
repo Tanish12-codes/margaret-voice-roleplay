@@ -99,6 +99,8 @@ class State:
     had_choice: bool = False
     pressured: bool = False
     agreed_to: Decision | None = None
+    # Every kindness so far, repeats included, so that each can count for less.
+    shown: tuple[Signal, ...] = ()
 
 
 @dataclass(frozen=True)

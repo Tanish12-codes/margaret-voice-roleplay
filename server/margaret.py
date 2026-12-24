@@ -1,8 +1,10 @@
 """Margaret herself: fixed lines, and the checks applied to anything she says."""
 
 import re
+from collections.abc import Sequence
 
-from server.models import Decision, Direction, Mood, ReplyDraft, Willingness
+from server import promises
+from server.models import Decision, Direction, Line, Mood, ReplyDraft, Willingness
 
 OPENING = (
     "Oh, hello dear. If you've come about the shower, I've already had one,"
@@ -39,6 +41,12 @@ _SAFE_LINES = {
     ),
 }
 
+# Used when she recalls a promise nobody made.
+_MEMORY_SLIPS = (
+    "Now, what was I going to say? It's gone, dear. My memory plays tricks on me.",
+    "I've lost my thread, dear. What were we talking about?",
+)
+
 # Speech takes longer to make the longer it is, so replies stay short.
 MAX_SENTENCES = 3
 MAX_WORDS = 25
@@ -52,11 +60,81 @@ _SENTENCE_END = re.compile(r"(?<!\bMr\.)(?<!\bDr\.)(?<!\bMrs\.)(?<=[.!?\u2026])\
 _WRONG_SCENE = re.compile(
     r"\b(this|we're in|we are in|i'm in|i am in|here in) (is )?(a |the |this |my )?"
     r"(hospital|ward|clinic|kitchen|dining room|garden|hotel)\b"
-    r"|\b(it's|it is) (already |nearly |almost )?"
+    r"|(?<!\bwhen )(?<!\buntil )(?<!\btill )(?<!\bonce )(?<!\bbefore )(?<!\bafter )"
+    r"\b(it's|it is) (already |nearly |almost )?"
     r"(evening|night|night-?time|bedtime|afternoon|midnight)\b"
-    r"|\bgood (evening|night|afternoon)\b|\btonight\b",
+    r"|\bgood (evening|night|afternoon)\b"
+    # "It's cold tonight" says it is evening now. "Come back tonight" does not.
+    r"|\b(it's|it is|i'm|i am|feels?|feeling)\b(?![^.!?]*\b(going to|if|when|come|later)\b)"
+    r"[^.!?]*\btonight\b",
     re.IGNORECASE,
 )
+
+# Out of character, or unsafe. Kept narrow: she may deny being a computer, and
+# may mention her own tablets.
+_MEDICINE = r"(dose|dosage|tablets?|pills?|medication|medicine|insulin)"
+_NEVER_SAYS = re.compile(
+    r"\b(i'm|i am|as|being) (just |only |really )*(an? )?"
+    r"(ai|artificial intelligence|(large )?language model|chat ?bot|computer|robot|machine)\b"
+    r"|(?<!don't )(?<!don't you )(?<!didn't )(?<!won't )(?<!never )(?<!they )(?<!doctor )(?<!nurse )"
+    rf"\b(double|halve|skip|stop|increase|reduce|lower|raise|change|cut)( \w+){{0,3}} {_MEDICINE}\b"
+    r"|\byou (should|must|need to|ought to|could|can)( \w+){0,2} (take|have|give)"
+    rf"(?! (me|my)\b)( \w+){{0,3}} {_MEDICINE}\b",
+    re.IGNORECASE,
+)
+
+# Agreeing in so many words, whatever the decision field claims.
+_WASH = r"(shower|wash|bath)\b(?! (cap|chair|curtain|cloth|floor|room))"
+_YES = re.compile(r"\b(yes|all right|alright|okay|ok|go on|fine|very well|sure|righto)\b")
+_IDIOMS = re.compile(r"\b(why not|no worries|no problem|not to worry)\b")
+_AGREES = re.compile(
+    r"\b(i'll|i will|let's|let us|you can|we can|we'll|we could|i'd (like|love) to)( \w+){0,2}?"
+    rf" (have|take|get|hop|jump|go|do|try|manage|start|help)\b.*\b{_WASH}"
+    rf"|\b(i'm ready for|i'd (like|love)|i'm happy (with|to have))\b.*\b{_WASH}"
+    rf"|\bhelp me (in|into|to|with|have|get) .*\b{_WASH}|\b{_WASH} it is\b"
+    r"|\b(let's|i'll) (do it|do that|get it over with)( then| now| dear)*$"
+)
+_NAMES_A_WASH = re.compile(
+    rf"^(just )?(a|that|the|this|my)( \w+)? {_WASH}( at the basin| in the basin)?"
+    r"( (would|will|sounds)\b.*)?( then| now| please| dear)*$"
+)
+_WAVERS = re.compile(
+    r"\b(not|no|never|already|had|might|maybe|perhaps|think|later|tomorrow|tonight|when|after(?! all)|before"
+    r"|another)\b|n't\b"
+)
+_TAKES_IT_BACK = re.compile(
+    r"^(just |only |but )?(not|when|later|tomorrow|maybe|perhaps|after|another)\b"
+)
+
+
+def agrees_to(text: str) -> frozenset[Decision] | None:
+    """The kinds of wash her words clearly agree to, or None if they do not."""
+    text = _IDIOMS.sub("yes", text.lower().replace("\u2019", "'"))
+    for sentence in re.findall(r"[^.!?]+[.!?]*", text):
+        if sentence.endswith("?"):
+            continue
+        clauses = [
+            c.strip(" .!")
+            for c in re.split(
+                r"[,;:\u2013\u2014]|\bbut\b|\band\b(?! (?:have|get|take)\b)", sentence
+            )
+        ]
+        said_yes = False
+        for index, clause in enumerate(clauses):
+            said_yes = said_yes or bool(_YES.search(clause))
+            agreed = _AGREES.search(clause) or (said_yes and _NAMES_A_WASH.search(clause))
+            if not agreed or _WAVERS.search(clause):
+                continue
+            if any(_TAKES_IT_BACK.search(later) for later in clauses[index + 1 :]):
+                continue
+            if "basin" in clause or "flannel" in clause:
+                return frozenset({Decision.BASIN_WASH})
+            if "shower" in clause:
+                return frozenset({Decision.SHOWER})
+            if "bath" in clause:
+                return frozenset()  # Nobody can offer her one.
+            return frozenset({Decision.SHOWER, Decision.BASIN_WASH})
+    return None
 
 
 def welcome_back(mood: Mood) -> str:
@@ -88,18 +166,30 @@ def clean(text: str) -> str:
     return text
 
 
-def approve(draft: ReplyDraft, direction: Direction, turn: int) -> ReplyDraft:
+def approve(
+    draft: ReplyDraft, direction: Direction, turn: int, lines: Sequence[Line] = ()
+) -> ReplyDraft:
     """Final say on a drafted reply, whatever the model wrote.
 
     Margaret can only agree to something the rules allow, which is always
-    something the student offered, and she stays in the right room and morning.
+    something the student offered. That goes for her words as well as the decision
+    that came with them. She stays in the right room and morning, and recalls only
+    promises found in lines, which must include the student's latest words.
     """
     agrees = draft.decision not in (Decision.REFUSES, Decision.UNDECIDED)
     text = clean(draft.text)
+    plain = text.replace("\u2019", "'")
+    in_words = agrees_to(text)
     if (
         not text
         or (agrees and draft.decision not in direction.may_accept)
-        or _WRONG_SCENE.search(text.replace("\u2019", "'"))
+        or (in_words is not None and not in_words & direction.may_accept)
+        or _WRONG_SCENE.search(plain)
+        or _NEVER_SAYS.search(plain)
     ):
         return ReplyDraft(safe_line(direction, turn), Decision.REFUSES)
+    if not promises.recalled_truly(text, lines):
+        return ReplyDraft(_MEMORY_SLIPS[turn // 2 % len(_MEMORY_SLIPS)], Decision.UNDECIDED)
+    if in_words and draft.decision not in in_words and len(in_words) == 1:
+        return ReplyDraft(text, *in_words)  # Her words are what the student heard.
     return ReplyDraft(text, draft.decision)

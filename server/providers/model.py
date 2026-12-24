@@ -81,7 +81,11 @@ class PromptedModel:
         self, text: str, history: list[Line], direction: Direction, meter: CostMeter
     ) -> ReplyDraft:
         prompt = Prompt(
-            system=prompts.reply_system(direction, history),
+            system=prompts.reply_system(
+                # Their latest words may hold a promise too, unless it came with force.
+                direction,
+                history if direction.state.pressured else [*history, Line(text, by_student=True)],
+            ),
             messages=_conversation(text, history),
             schema=prompts.REPLY_SCHEMA,
             max_tokens=250,

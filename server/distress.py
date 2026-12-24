@@ -90,7 +90,7 @@ _CLEAR = (
     _p(
         r"\bi('m| think i'm) (having|about to have|going to have) (a |another )?(panic|anxiety|heart|asthma) attack\b"
     ),
-    _p(rf"{_FEEL}(panicking|hyperventilating)\b"),
+    _p(rf"{_FEEL}(panicked|panicking|hyperventilating)\b"),
     _p(
         r"\bi can't (breathe|get my breath|catch my breath)\b",
         r"^ (properly )?(in|with|through|for|because of) (all )?(this|that|the) "
@@ -168,7 +168,7 @@ _POSSIBLE = (
         r"^ with (you|your|that|leaving|the|how)\b|^ at\b|" + _FEELING_FOR_HER,
     ),
     _p(
-        rf"\bi don't feel {_VERY}(ok|okay|safe|well|right|myself)\b",
+        rf"\bi don't feel {_VERY}(ok|okay|safe|well|good|right|myself)\b",
         r"^ (leaving|about|with|to) |" + _FEELING_FOR_HER,
     ),
     _p(rf"\bi'm {_VERY}struggling{_LATER}{_END}"),

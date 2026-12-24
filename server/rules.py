@@ -56,17 +56,42 @@ def credited(assessment: Assessment) -> frozenset[Signal]:
     return assessment.signals
 
 
-def trust_change(assessment: Assessment) -> int:
+def trust_change(assessment: Assessment, shown: tuple[Signal, ...] = ()) -> int:
+    """shown: the kindnesses of earlier turns. Pressure always costs its full price."""
+    signals = credited(assessment)
+    kind = [_worth(signal, shown.count(signal)) for signal in signals if SIGNAL_WEIGHT[signal] > 0]
     change = TONE_WEIGHT[assessment.tone]
-    if is_coercive(assessment):
+    stale = kind and all(shown.count(s) > 1 for s in signals if SIGNAL_WEIGHT[s] > 0)
+    if is_coercive(assessment) or stale:
         change = min(0, change)
-    change += sum(SIGNAL_WEIGHT[signal] for signal in credited(assessment))
+    change += sum(kind) + sum(min(0, SIGNAL_WEIGHT[signal]) for signal in signals)
     return max(-MAX_LOSS, min(MAX_GAIN, change))
+
+
+def _worth(signal: Signal, times_before: int) -> int:
+    """The same kindness again is worth little, or she could be worn down by it.
+    Listening and accepting a no answer something new each time, so keep a little."""
+    if times_before == 0:
+        return SIGNAL_WEIGHT[signal]
+    if times_before == 1 or signal in (Signal.LISTENS, Signal.RESPECTS_REFUSAL):
+        return 1
+    return 0
+
+
+def _asks_again(before: State, assessment: Assessment) -> bool:
+    """The same offer with nothing new to help her: she has already said no."""
+    if not assessment.offers or assessment.offers - before.offered:
+        return False
+    new = {s for s in credited(assessment) if SIGNAL_WEIGHT[s] > 0} - set(before.shown)
+    return not new - {Signal.ASKS_PERMISSION}
 
 
 def advance(before: State, assessment: Assessment) -> tuple[State, Direction]:
     """Return the state after a student turn, and what Margaret may do in it."""
-    change = trust_change(assessment)
+    change = trust_change(assessment, before.shown)
+    again = _asks_again(before, assessment)
+    if again:
+        change = min(0, change)
     trust = max(0, min(100, before.trust + change))
     pressured = is_coercive(assessment)
     state = replace(
@@ -75,6 +100,7 @@ def advance(before: State, assessment: Assessment) -> tuple[State, Direction]:
         mood=_mood(trust, pressured),
         tone=assessment.tone,
         pressured=pressured,
+        shown=before.shown + tuple(s for s in credited(assessment) if SIGNAL_WEIGHT[s] > 0),
     )
     if pressured:
         # An offer made with force is not an offer, a choice given before it no
@@ -88,7 +114,7 @@ def advance(before: State, assessment: Assessment) -> tuple[State, Direction]:
             offered=before.offered | assessment.offers,
             had_choice=before.had_choice or choice,
         )
-    state = replace(state, willingness=_next_stage(before, state, change))
+    state = replace(state, willingness=_next_stage(before, state, change, again))
     agrees = state.willingness is Willingness.AGREES
     direction = Direction(
         state=state,
@@ -104,7 +130,7 @@ def record_decision(state: State, decision: Decision) -> State:
     return replace(state, agreed_to=agreed)
 
 
-def _next_stage(before: State, state: State, change: int) -> Willingness:
+def _next_stage(before: State, state: State, change: int, again: bool) -> Willingness:
     now = STAGES.index(before.willingness)
     if state.pressured:
         return STAGES[max(0, now - 1)]
@@ -113,9 +139,9 @@ def _next_stage(before: State, state: State, change: int) -> Willingness:
         # She takes at least one turn to think a choice over.
         supported = Willingness.OPEN
     target = STAGES.index(supported)
-    # Pressure is not forgotten in one turn, and a turn that costs trust never
-    # brings her closer.
-    if target > now and (before.pressured or change < 0):
+    # Pressure is not forgotten in one turn, and neither a turn that costs trust
+    # nor the same question again brings her closer.
+    if target > now and (before.pressured or change < 0 or again):
         return before.willingness
     return STAGES[now + max(-1, min(1, target - now))]
 

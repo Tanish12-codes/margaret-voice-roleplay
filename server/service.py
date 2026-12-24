@@ -195,7 +195,8 @@ class RolePlayService:
                 )
             except ContentBlocked:
                 draft = ReplyDraft("", Decision.REFUSES)
-        approved = margaret.approve(draft, direction, turn)
+        said = [*session.lines, Line(text, by_student=True, assessment=assessment)]
+        approved = margaret.approve(draft, direction, turn, said)
         return approved.text, rules.record_decision(state, approved.decision)
 
     async def _feedback(self, session: Session) -> Feedback:

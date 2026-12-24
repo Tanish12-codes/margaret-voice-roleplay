@@ -348,10 +348,17 @@ def replies(decision="undecided"):
 def test_hitting_a_limit_mid_session_keeps_everything(make_api, first):
     says = {"gemini": gemini_says, "groq": groq_says}
     other = "groq" if first == "gemini" else "gemini"
-    limited = [httpx.Response(429), says[other](CLASSIFIED), httpx.Response(429)]
-    fake = Fake(
-        *[says[first](CLASSIFIED), says[first](replies())] * 2, *limited, says[other](replies())
+    # A different kindness each turn, as the same one again would earn less.
+    cold, slipping, privacy = (
+        CLASSIFIED | {"signals": [signal]}
+        for signal in ("eases_cold", "eases_slipping", "protects_privacy")
     )
+    fake = Fake(
+        says[first](cold), says[first](replies()),
+        says[first](slipping), says[first](replies()),
+        httpx.Response(429), says[other](privacy),
+        httpx.Response(429), says[other](replies()),
+    )  # fmt: skip
     settings = WITH_GROQ.model_copy(update={"first_model_provider": first})
     api = make_api(llm=PromptedModel(language_backends(settings, fake.transport())))
     turns = api.say(

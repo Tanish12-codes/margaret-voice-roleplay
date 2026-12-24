@@ -11,6 +11,7 @@ import struct
 import wave
 
 from server import feedback as feedback_rules
+from server import promises
 from server.errors import BadAudio
 from server.models import (
     Assessment,
@@ -121,7 +122,7 @@ class MockModel:
         promise = _earlier_promise(history)
         asked = re.search(r"\b(remember|earlier|promised?|before)\b", text.lower())
         if promise and (asked or direction.may_accept):
-            memory = f"You did say you'd {promise}. "
+            memory = f"You did say {promise}. "
         else:
             memory = ""
 
@@ -165,10 +166,9 @@ _SWAP = {"you": "me", "your": "my", "my": "your", "me": "you", "i": "you"}
 
 
 def _earlier_promise(history: list[Line]) -> str | None:
-    for line in history:
-        if not line.by_student:
-            continue
-        text = line.text.lower().replace("\u2019", "'")
-        if match := re.search(r"\bi(?:'ll| will| promise to) ([a-z' ]+)", text):
-            return " ".join(_SWAP.get(word, word) for word in match[1].split())
-    return None
+    """A real promise, turned round: "I'll warm your towels" to "you'll warm my towels"."""
+    made = promises.made(history)
+    if not made:
+        return None
+    words = made[0].lower().replace("\u2019", "'").split()
+    return " ".join(_SWAP.get(word, re.sub("^i'", "you'", word)) for word in words)
