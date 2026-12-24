@@ -19,7 +19,14 @@ const MIC_ERRORS = {
   unsupported: "This browser cannot record sound. You can type your words instead.",
 };
 
-export const turnError = (code) => TURN_ERRORS[code] ?? TURN_ERRORS.unexpected;
+// Nobody could check these turns for distress, so say what the check would have.
+const SUPPORT = "If you are finding this hard, stop and talk to your trainer.";
+const UNCHECKED = new Set(["provider_error", "network", "timeout", "unexpected"]);
+
+export const turnError = (code) => {
+  const known = Object.hasOwn(TURN_ERRORS, code) ? code : "unexpected";
+  return UNCHECKED.has(known) ? `${TURN_ERRORS[known]} ${SUPPORT}` : TURN_ERRORS[known];
+};
 export const micError = (reason) => MIC_ERRORS[reason] ?? MIC_ERRORS.busy;
 
 export const NOTICES = {

@@ -5,7 +5,7 @@ is only ever returned as the student's own words, sliced out of the transcript.
 """
 
 import re
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 
 from server.models import AREAS, AreaFeedback, Feedback, Line, Signal
 from server.rules import credited
@@ -28,6 +28,26 @@ TOO_SHORT = Feedback(
             "Next time, try finding out what matters to her before mentioning the shower.",
         )
     )
+)
+
+# After a pause for distress there is nothing to coach. The page shows the first
+# line under "What went well" and the second under "When you are ready".
+AFTER_DISTRESS = Feedback(
+    AreaFeedback(
+        "You said how things were for you, and that is good communication.",
+        "Your trainer is there to listen, about this or anything else.",
+    ),
+    AreaFeedback(
+        "Stopping was your choice to make, and it was a good one.",
+        "Talk with your trainer about whether, and when, to come back to this.",
+    ),
+    AreaFeedback(
+        "Looking after yourself matters as much as looking after Margaret.",
+        "Take whatever time you need. There is nothing here to catch up on.",
+    ),
+)
+_STAY = re.compile(
+    r"\b(too (short|brief)|longer|keep going|carry on|stay in|don't stop)\b", re.IGNORECASE
 )
 
 
@@ -60,13 +80,20 @@ def find_quote(quote: str | None, lines: list[Line]) -> str | None:
     return None
 
 
-def validate(draft: Feedback, lines: list[Line]) -> Feedback:
+def validate(draft: Feedback, lines: list[Line], *, was_paused: bool = False) -> Feedback:
     """Drop invented quotes, including any hidden inside the prose. A blank
-    strength means the model saw none, and gets a kind, truthful line instead."""
+    strength means the model saw none, and gets a kind, truthful line instead.
+    Nobody who was distressed is told that they should have stayed."""
     backup = asdict(from_signals(lines))
     checked = {}
     for area in AREAS:
         given: AreaFeedback = getattr(draft, area)
+        if was_paused:
+            given = replace(
+                given,
+                strength="" if _STAY.search(given.strength) else given.strength,
+                improvement="" if _STAY.search(given.improvement) else given.improvement,
+            )
         strength, quote = _honest(given.strength, lines), find_quote(given.quote, lines)
         if not strength:
             # The model's quote was chosen for its own words. Praise that comes
@@ -161,7 +188,7 @@ _NOTHING_SEEN = {
     "dignity": "You took on a sensitive, personal conversation, and that takes practice.",
 }
 _NOTHING_MISSING = {
-    "communication": "Keep going at her pace, and check she has understood each step.",
+    "communication": "Go at her pace, and check she has understood each step.",
     "consent": "Keep checking in, as she can change her mind at any point.",
     "dignity": "Keep asking about her own routine and what makes her comfortable.",
 }

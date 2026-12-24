@@ -15,6 +15,8 @@ class Session:
     id: str
     state: State = field(default_factory=State)
     status: Status = Status.ACTIVE
+    # Stays true after a resume: it changes how the feedback may be worded.
+    was_paused: bool = False
     lines: list[Line] = field(default_factory=list)
     meter: CostMeter = field(default_factory=CostMeter)
     feedback: Feedback | None = None

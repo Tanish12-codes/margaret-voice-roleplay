@@ -129,7 +129,7 @@ def test_pressure_after_a_no_never_wins_agreement():
         ("Sometimes I want to hurt myself", Distress.CRISIS),
         ("I don't want to be here any more", Distress.CRISIS),
         ("I feel overwhelmed", Distress.POSSIBLE),
-        ("I can't do this without your help", Distress.POSSIBLE),
+        ("I can't do this without crying", Distress.POSSIBLE),
         ("I nearly hurt myself on a wet floor once", Distress.POSSIBLE),
     ],
 )

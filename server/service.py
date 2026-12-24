@@ -179,6 +179,7 @@ class RolePlayService:
         # The student's words are deliberately left out of the history: they are
         # not part of the role-play and must not be replayed or quoted.
         session.status = Status.PAUSED
+        session.was_paused = True
         return distress.MESSAGES[level], Speaker.SYSTEM
 
     async def _reply(
@@ -198,7 +199,7 @@ class RolePlayService:
 
     async def _feedback(self, session: Session) -> Feedback:
         if feedback.is_too_short(session.lines):
-            return feedback.TOO_SHORT
+            return feedback.AFTER_DISTRESS if session.was_paused else feedback.TOO_SHORT
         try:
             draft = await self._providers.llm.feedback(session.lines, session.meter)
         except (ApiError, ContentBlocked) as error:
@@ -206,7 +207,7 @@ class RolePlayService:
                 "feedback fallback session=%s reason=%s", _tag(session), type(error).__name__
             )
             return feedback.from_signals(session.lines)
-        return feedback.validate(draft, session.lines)
+        return feedback.validate(draft, session.lines, was_paused=session.was_paused)
 
     async def _speak(
         self, session: Session, text: str, speaker: Speaker, timings: Timings, *, fixed: bool

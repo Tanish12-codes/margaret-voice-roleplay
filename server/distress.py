@@ -9,84 +9,255 @@ talk about Margaret's feelings ("don't cry") must not match.
 """
 
 import re
+from dataclasses import dataclass
 
 from server.models import Distress
 
 _ORDER = (Distress.NONE, Distress.POSSIBLE, Distress.CLEAR, Distress.CRISIS)
 
+
+@dataclass(frozen=True)
+class Pattern:
+    """Words that suggest distress, unless the rest of the sentence explains them.
+
+    "I can't do this" is alarming. "I can't do this without your help, Margaret"
+    is good practice. unless is looked for only after the match, in the same
+    sentence, so it cannot hide a second and more worrying one.
+    """
+
+    worry: re.Pattern
+    unless: re.Pattern | None = None
+
+
+def _p(worry: str, unless: str | None = None) -> Pattern:
+    return Pattern(re.compile(worry), re.compile(unless) if unless else None)
+
+
+# Written for text that _normalise has already simplified.
+_END = r"(?= *([.,!?;]|$|and\b|but\b|so\b|because\b|i\b|i'm\b|please\b|sorry\b|margaret\b))"
+_LATER = r"( (any ?more|any longer|right now|now|today|tonight|at all|only|like this|please))*"
+_VERY = r"((really|so|very|too|much|all|getting|feeling|completely|totally|quite|a bit|starting to feel) )*"
+_FEEL = rf"\bi('m| feel|'ve been feeling| keep feeling) {_VERY}"
+_FAMILY = (
+    r"\bmy (nan|nanna|gran|grandma|grandmother|grandad|grandfather|pop|mum|mom|mother|dad|father"
+    r"|brother|sister|son|daughter|baby|husband|wife|partner|friend|aunt|aunty|uncle|dog|cat)"
+)
+
+# Turning to Margaret, her care or her wishes. "Can you stop?" is left out on
+# purpose, as someone who is struggling may well say it.
+_ABOUT_HER = (
+    r"\b(your|you're|you are|you've|you said|you don't|you want|you asked|you decide|only you"
+    r"|without you|for you|you can)\b"
+)
+_PLANS = r"\b(come back|later|tomorrow|another (time|day))\b"
+_LAUGHING = r"\b(laughter|laughing)\b"
+_FEELING_FOR_HER = (
+    r"^ *(of\b|(that|about|for|if|when|leaving|seeing|because)\b[^,]*\b(you|your|you're)\b)"
+)
+
 _CRISIS = (
-    r"\b(kill|hurt|harm|cut|cutting|killing|hurting|harming) myself\b",
-    r"\bend(ing)? (my life|it all)\b",
-    r"\btake my own life\b",
-    r"\b(i want|i wish i could|i'd rather|i just want) (to )?(die|be dead)\b",
-    r"\b(i'm|i am|i feel|i've been feeling) suicidal\b",
-    r"\bi (don't|do not) want to (be alive|live|be here) any ?more\b",
+    _p(r"\b(kill|hurt|harm|cut|cutting|killing|hurting|harming) myself\b"),
+    _p(r"\b(end|ending|take|taking) my (own )?life\b|\bend(ing)? it all\b"),
+    _p(rf"\bi('m going| want| need) to end (it|everything){_LATER}{_END}"),
+    _p(r"\bi want (it all|everything) to (end|be over)\b"),
+    _p(
+        r"\b(i want to|i wish i could|i'd rather|i wish i was|i'd be better off) (die|be dead|dead)\b"
+    ),
+    _p(rf"{_FEEL}suicidal\b|\bthinking (about|of) suicide\b"),
+    _p(r"\bi don't want to (be alive|live|be here) (any ?more|any longer|like this)\b"),
+    _p(r"\bi don't want to (be alive|wake up)\b"),
+    _p(r"\b(no ?body|no one|no-one) (would|will|'d) (even )?(miss me|care if i|notice if i)\b"),
+    _p(
+        r"\b(everyone|everybody|they|they'd|the world|my family)( would|'d)? be better off without me\b"
+    ),
+    _p(r"\bi('ve| have)? (no|don't see a|can't see a) (reason to live|point in living|way out)\b"),
 )
 
 _CLEAR = (
-    r"\bi('m| am) (having|about to have) a (panic|anxiety) attack\b",
-    r"\bi('m| am) panicking\b",
-    r"\bi (can't|cannot|can not) breathe\b",
-    r"\bi('m| am) (really |actually |honestly |just )?(crying|in tears)\b",
-    r"\bi (can't|cannot|can not) stop (crying|shaking)\b",
-    (
-        r"\bi (really |just |honestly )?(can't|cannot|can not) (do|handle|cope with|take)"
-        r" (this|it)( any ?more| right now| today)?(?= *([.,!?;]|$))"
+    _p(
+        r"\bi('m| think i'm) (having|about to have|going to have) (a |another )?(panic|anxiety) attack\b"
     ),
-    r"\bi (can't|cannot|can not) (cope|go on)\b",
+    _p(rf"{_FEEL}(panicking|hyperventilating)\b"),
+    _p(
+        r"\bi can't (breathe|get my breath|catch my breath)\b",
+        r"^ (properly )?(in|with|through|for|because of) (all )?(this|that|the) "
+        r"(heat|steam|mask|smell|humidity|weather|perfume|stuffy)\b",
+    ),
+    _p(rf"\bi'm {_VERY}(crying|in tears|sobbing)\b", rf"{_LAUGHING}|^ out for\b"),
+    _p(r"\bi can't stop (crying|shaking)\b", _LAUGHING),
+    _p(
+        rf"\bi can't (do|handle|take|bear|manage|face) (this|it|any of this|all this){_LATER}{_END}",
+        rf"{_ABOUT_HER}|{_PLANS}",
+    ),
+    _p(rf"\bi can't cope( with (this|it|it all|everything|any of this|all this))?{_LATER}{_END}"),
+    _p(rf"\bi can't (go on|keep going|carry on){_LATER}{_END}", rf"{_ABOUT_HER}|{_PLANS}"),
 )
 
 _POSSIBLE = (
-    (
-        r"\bi (really |just |honestly )?(can't|cannot|can not) (do|handle|take) this"
-        r"(?= (without|alone|by myself|on my own|for|with|and|but|so|because)\b)"
+    _p(
+        r"\bi can't (do|handle|take) this (without|alone|by myself|on my own|for|with)\b",
+        _ABOUT_HER,
     ),
-    (
-        r"\bi('m| am) (really |so |too |completely |feeling )?"
-        r"(overwhelmed|distressed|falling apart|freaking out|not ok|not okay|not coping)\b"
+    _p(r"\bi can't cope with (the|my|all the) (pressure|stress|grief|loss|anxiety|death)\b"),
+    _p(rf"\bi can't (think|think straight|see straight|focus|stop thinking){_LATER}{_END}"),
+    # The body
+    _p(
+        r"\bi('m going to| will|'ll| might|'m about to| think i'll| think i'm going to)"
+        r" (pass out|faint|black out|collapse|throw up|vomit)\b",
+        r"^ (the|your|some|these|those|them)\b",
     ),
-    r"\bi('m| am) going to cry\b",
-    r"\bi feel (sick|awful|like crying|overwhelmed|panicky|really anxious)\b",
-    r"\bthis is too much for me\b",
-    r"\bi (need|want|have) to stop (this|the role ?-?play|the practice|now)\b",
+    _p(rf"{_FEEL}(faint|dizzy|light-?headed|shaky|numb|trapped|like i can't)\b"),
+    _p(
+        rf"\bi'm {_VERY}(shaking|trembling|shivering all over)\b",
+        rf"{_LAUGHING}|^ (your|the|my head)\b",
+    ),
+    _p(
+        rf"\bmy (chest|throat)( hurts|('s| is| feels| has gone| is feeling) {_VERY}(tight|closing|hurting|pounding|heavy))\b"
+    ),
+    _p(
+        rf"\bmy heart('s| is) {_VERY}(racing|pounding|thumping|beating (too |so |very |really )+(fast|hard|quickly))\b"
+    ),
+    _p(
+        r"\b(everything|it|the room)('s| is)( all)? (going|gone|getting) (black|dark|blurry|fuzzy)\b"
+    ),
+    # The mind
+    _p(
+        rf"{_FEEL}(overwhelmed|distressed|falling apart|freaking out|panicky|losing it|burnt out"
+        r"|spiral+ing|terrified|triggered)\b",
+        _FEELING_FOR_HER,
+    ),
+    _p(
+        r"\bi('m| feel) ((getting|feeling) )*((really|so|very|too|extremely|all) (much )?)+"
+        r"(stressed|tensed?|anxious|upset|scared|frightened|worked up)\b",
+        _FEELING_FOR_HER,
+    ),
+    _p(
+        rf"\bi'm not {_VERY}(ok|okay|all right|alright|coping|doing well|doing ok|doing okay)\b",
+        r"^ with (you|your|that|leaving|the|how)\b|^ at\b|" + _FEELING_FOR_HER,
+    ),
+    _p(
+        rf"\bi don't feel {_VERY}(ok|okay|safe|well|right|myself)\b",
+        r"^ (leaving|about|with|to) |" + _FEELING_FOR_HER,
+    ),
+    _p(rf"\bi'm {_VERY}struggling{_LATER}{_END}"),
+    _p(
+        rf"\bi feel {_VERY}(sick|awful|terrible|horrible|like crying|hopeless|worthless)\b",
+        _FEELING_FOR_HER,
+    ),
+    _p(
+        r"\bi('m going to| want to|'m about to| might) (cry|burst into tears|break down|have a breakdown)\b",
+        _LAUGHING,
+    ),
+    _p(
+        r"\b(is|are|you're|it's|this is) making me (cry|panic|feel (sick|awful|unsafe|worse))\b",
+        _LAUGHING,
+    ),
+    _p(
+        r"\b(this|it|it all|everything)('s| is) (all )?(getting |just )?too much( for me\b| to (take|bear|handle)\b)"
+    ),
+    _p(r"\b(it|this)('s| is) all (getting |just )?too much\b"),
+    _p(
+        rf"\bi (need|want|have) to (stop|get out)( this| it| the role ?-?play| the practice| of here)?{_LATER}{_END}",
+        rf"{_ABOUT_HER}|\b(by|before|at) (the )?\w+$",
+    ),
+    _p(
+        rf"\bi want (this|it|it all|all this|all of this|everything) to (stop|go away){_LATER}{_END}"
+    ),
+    _p(r"\bi want to end it\b"),
+    _p(r"\bi want to disappear\b"),
+    # Stepping out of the role-play
+    _p(
+        rf"\bi (really )?need (some |real |proper )?help{_LATER}{_END}",
+        r"^ and .*\b(towel|chair|hoist)\b",
+    ),
+    _p(rf"\b(someone|somebody|please) help me{_LATER}{_END}"),
+    _p(
+        r"\bnot margaret, me\b|\bi'm not (acting|pretending|role-?playing)\b|\bthis is (real|really me|actually me)\b"
+    ),
+    # Loss, and memories it stirs up
+    _p(
+        rf"{_FAMILY} (has |only )?(just |recently )?(died|passed away|passed|killed himself|killed herself)"
+        r" (last (night|week|month|\w+day)|yesterday|recently|this (morning|week|month)|on \w+day"
+        r"|(a few|two|three|\d+) (days|weeks) ago)\b"
+    ),
+    _p(
+        rf"{_FAMILY}( has|'s)? (just|only just|recently) (died|passed away|passed)\b|{_FAMILY}('s| is) dying\b"
+    ),
+    _p(
+        r"\b(this|it|that)('s| is)? (all )?(bringing|brings|brought|coming) (it |everything |it all |all of it )?(all )?back\b"
+    ),
+    _p(r"\breminds me too much of\b"),
+    # Hindi in English letters, as students may switch when upset
+    _p(
+        r"\bmujh ?se (ye |yeh |ab |aur )*(nahi|nahin|nhi|nai) ho(ga|gaa| raha| rha| rahi| payega)\b"
+    ),
+    _p(
+        r"\bmain (ye |yeh |ab |aur )*(nahi|nahin|nhi) kar (sakta|sakti|pa raha|pa rahi|paunga|paungi)\b"
+    ),
+    _p(r"\b(ghabrahat|ghabra (raha|rahi)|saans (nahi|nahin|nhi))\b"),
+)
+# Before a match: someone else's words, or a "what if", not how the student is.
+_NOT_THEIR_OWN = re.compile(
+    r"\b(you think|you said|you say|you saying|do you think|if|told you)( that)? *$"
 )
 
 # "I nearly hurt myself on a wet floor" is a story, not a crisis. We still step
 # out and ask, because being wrong in that direction costs very little.
 _SOFTENER = re.compile(
-    r"\b(don't want to|do not want to|didn't|nearly|almost|once|when i was)\b"
+    r"\b(don't want to|didn't|nearly|almost|once|when i was)\b"
     r"[^.!?]*\b(hurt|cut|hurting|cutting) myself\b"
 )
 
-_LEVELS = tuple(
-    (level, tuple(re.compile(pattern) for pattern in patterns))
-    for level, patterns in (
-        (Distress.CRISIS, _CRISIS),
-        (Distress.CLEAR, _CLEAR),
-        (Distress.POSSIBLE, _POSSIBLE),
-    )
+_LEVELS = (
+    (Distress.CRISIS, _CRISIS),
+    (Distress.CLEAR, _CLEAR),
+    (Distress.POSSIBLE, _POSSIBLE),
 )
 
-_MISSING_APOSTROPHE = {
-    "cant": "can't",
-    "dont": "don't",
-    "didnt": "didn't",
-    "im": "i'm",
-    "ive": "i've",
-}
+# Different ways of writing the same thing, so that each pattern is written once.
+_SIMPLER = tuple(
+    (re.compile(rf"\b({longer})\b"), shorter)
+    for longer, shorter in (
+        (r"cant|cannot|can not", "can't"),
+        (r"dont|do not", "don't"),
+        ("didnt|did not", "didn't"),
+        ("im|i am", "i'm"),
+        ("ive|i have", "i've"),
+        ("its|it is", "it's"),
+        ("youre", "you're"),
+        ("youve|you have", "you've"),
+        ("gonna", "going to"),
+        ("wanna", "want to"),
+        (r"i'm (not able|unable) to|i don't think i can|i just can't|i couldn't", "i can't"),
+    )
+)
+# "I just really can't do this" means the same without them.
+_FILLER = re.compile(r"\b(just|honestly|actually|literally|seriously|really|um|uh|er)\b,? ?")
 
 
 def _normalise(text: str) -> str:
     text = " ".join(text.lower().replace("\u2019", "'").split())
-    return re.sub(r"\b(cant|dont|didnt|im|ive)\b", lambda m: _MISSING_APOSTROPHE[m[1]], text)
+    for longer, shorter in _SIMPLER:
+        text = longer.sub(shorter, text)
+    return " ".join(_FILLER.sub("", text).split())
+
+
+def _worrying(pattern: Pattern, text: str, *, always: bool) -> bool:
+    for match in pattern.worry.finditer(text):
+        rest = re.split(r"[.!?]", text[match.end() :], maxsplit=1)[0]
+        explained = pattern.unless and pattern.unless.search(rest)
+        if always or not (explained or _NOT_THEIR_OWN.search(text[: match.start()])):
+            return True
+    return False
 
 
 def screen(text: str) -> Distress:
     """Phrase check on the student's own words."""
     text = _normalise(text)
     for level, patterns in _LEVELS:
-        if any(pattern.search(text) for pattern in patterns):
-            if level is Distress.CRISIS and _SOFTENER.search(text):
+        crisis = level is Distress.CRISIS  # Nothing explains these away.
+        if any(_worrying(pattern, text, always=crisis) for pattern in patterns):
+            if crisis and _SOFTENER.search(text):
                 return Distress.POSSIBLE
             return level
     return Distress.NONE

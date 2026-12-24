@@ -158,7 +158,7 @@ export function createView() {
     });
   }
 
-  function renderFeedback(feedback) {
+  function renderFeedback(feedback, wasPaused) {
     if (feedback === shownFeedback) return;
     shownFeedback = feedback;
     if (!feedback) return;
@@ -175,7 +175,7 @@ export function createView() {
         };
         points.append(
           point("What went well", strength, "strength"),
-          point("To try next time", improvement, "improvement"),
+          point(wasPaused ? "When you are ready" : "To try next time", improvement, "improvement"),
         );
         card.append(points);
         if (quote) {
@@ -273,7 +273,8 @@ export function createView() {
     }
     if (name === "interlude") renderInterlude();
     if (name === "feedback") {
-      renderFeedback(model.feedback);
+      renderFeedback(model.feedback, model.wasPaused);
+      setHidden($("feedback-lead"), model.wasPaused); // It is about the next conversation.
       setHidden($("feedback-trainer"), !model.wasPaused);
       setText($("feedback-cost"), `Session cost: ${dollars(model.insight.cost)}`);
     }

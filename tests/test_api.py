@@ -3,6 +3,7 @@
 import asyncio
 import base64
 import logging
+import re
 
 import pytest
 from fastapi.testclient import TestClient
@@ -10,7 +11,16 @@ from server.config import Settings
 from server.distress import MESSAGES
 from server.errors import ContentBlocked, ProviderError
 from server.main import create_app
-from server.models import AREAS, Assessment, Decision, Distress, ReplyDraft, Speaker
+from server.models import (
+    AREAS,
+    AreaFeedback,
+    Assessment,
+    Decision,
+    Distress,
+    Feedback,
+    ReplyDraft,
+    Speaker,
+)
 from server.providers.mock import MockModel, MockTextToSpeech
 
 PATIENT = (
@@ -222,6 +232,32 @@ def test_paused_session_can_end(api):
     body = api.end(sid).json()
     assert body["status"] == "ended"
     assert "panic" not in str(body["feedback"])
+
+
+@pytest.mark.parametrize("resume", [False, True])
+def test_ending_early_after_distress_is_met_with_kindness(api, resume):
+    sid = api.start()
+    api.say(sid, "I'm having a panic attack.")
+    if resume:
+        api.resume(sid)
+    feedback = api.end(sid).json()["feedback"]
+    assert set(feedback) == set(AREAS)
+    for area in feedback.values():
+        assert area["strength"] and area["improvement"] and area["quote"] is None
+        assert not re.search(r"too short|longer|next time|\btry\b", str(area).lower())
+    assert "trainer" in str(feedback)
+
+
+def test_a_paused_session_is_never_told_to_stay_longer(make_api):
+    class Pushy(MockModel):
+        async def feedback(self, history, meter):
+            area = AreaFeedback("This was too short.", "Stay in the conversation longer.")
+            return Feedback(area, area, area)
+
+    api = make_api(llm=Pushy())
+    sid = api.start()
+    api.say(sid, *PATIENT, "I'm having a panic attack.")
+    assert not re.search(r"too short|longer", str(api.end(sid).json()["feedback"]))
 
 
 def test_distress_words_never_reach_margaret(make_api):
