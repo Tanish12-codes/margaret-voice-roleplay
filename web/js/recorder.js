@@ -12,7 +12,7 @@ const FORMATS = [
   "audio/ogg;codecs=opus",
 ];
 
-const MAX_MS = 60_000;
+export const MAX_MS = 60_000;
 const MIN_MS = 400;
 // Peak level below which a whole recording counts as silence. Deliberately
 // very low: it catches a muted microphone, not a quiet speaker.

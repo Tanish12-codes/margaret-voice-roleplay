@@ -3,14 +3,15 @@
 // passed to onChange.
 
 import { createMachine } from "./machine.js";
-import { MicError } from "./recorder.js";
+import { MAX_MS, MicError } from "./recorder.js";
 import { LOST, NOTICES, TRAINER_FALLBACK, micError, turnError } from "./copy.js";
 
 // Replies normally take 4 to 9 seconds, so nothing is said about it before then.
 const SLOW_AFTER_MS = 10_000;
 const RETRY_AFTER_MS = 20_000;
+const COUNTDOWN_S = 10;
 const MAX_TEXT = 1_000;
-const RETRYABLE = new Set(["provider_error", "network", "timeout", "unexpected"]);
+const RETRYABLE = new Set(["provider_error", "network", "timeout", "rate_limited", "unexpected"]);
 
 const freshModel = () => ({
   sessionId: null,
@@ -24,9 +25,19 @@ const freshModel = () => ({
   notice: null, // { text, action?: { label, run } }
   draft: null, // text handed back to the input after a failed send
   level: 0,
+  secondsLeft: null, // Counts down the end of a long recording.
   slow: false,
   arming: false,
 });
+
+/**
+ * Leaving loses the session, so check first. Never on the distress screen, or
+ * while ending from it: nobody who is upset should be held on the page.
+ */
+export function shouldConfirmLeaving({ phase, wasPaused }) {
+  if (phase === "ending") return !wasPaused;
+  return ["ready", "listening", "thinking", "speaking"].includes(phase);
+}
 
 export function createConversation({ api, recorder, player, onChange }) {
   const machine = createMachine();
@@ -34,12 +45,20 @@ export function createConversation({ api, recorder, player, onChange }) {
   let model = freshModel();
   let run = 0; // Identifies the newest async operation. Older ones are ignored.
   let inFlight = null;
+  let countdown = null;
   let held = false; // Is the talk control still being pressed?
+  let codeNeeded = false; // Set once the server asks, and kept for the next session.
   let nextId = 1;
+  let nextTurn = 1;
+  let unanswered = null; // The last turn sent, until a reply to it arrives.
 
   function patch(changes = {}) {
     model = { ...model, ...changes };
-    onChange({ ...model, phase: machine.phase, mic });
+    if (machine.phase !== "listening") {
+      clearTimeout(countdown);
+      model.secondsLeft = null;
+    }
+    onChange({ ...model, phase: machine.phase, mic, codeNeeded });
   }
 
   function newRun() {
@@ -117,24 +136,33 @@ export function createConversation({ api, recorder, player, onChange }) {
 
   // ---- Starting, sending, resuming, ending -------------------------------
 
-  async function begin() {
+  function startFailure(code, accessCode) {
+    if (code === "rate_limited") return NOTICES.startLimited;
+    if (code !== "access_code") return NOTICES.startFailed;
+    codeNeeded = true;
+    return accessCode ? NOTICES.codeWrong : NOTICES.codeNeeded;
+  }
+
+  async function begin(typedCode = "") {
+    const accessCode = typedCode.trim();
     if (!machine.send("begin")) return;
     player.unlock();
     const task = newRun();
     patch({ notice: null });
     try {
-      const reply = await api.createSession(task.signal);
+      const reply = await api.createSession({ accessCode, signal: task.signal });
       if (!task.isStale()) await accept(reply, task);
-    } catch {
+    } catch (error) {
       if (task.isStale()) return;
       machine.send("fail");
-      patch({ notice: { text: NOTICES.startFailed } });
+      patch({ notice: { text: startFailure(error.code, accessCode) } });
     }
   }
 
   /** event is "retry" to replace a request that is still waiting. */
   async function submit(payload, event = "send") {
     if (!machine.send(event)) return;
+    unanswered = payload;
     const task = newRun();
     const entries = settledEntries();
     if (payload.text) entries.push(entry("student", payload.text, true));
@@ -153,7 +181,9 @@ export function createConversation({ api, recorder, player, onChange }) {
     try {
       const reply = await api.turn(model.sessionId, payload, task.signal);
       clearTimers();
-      if (!task.isStale()) await accept(reply, task);
+      if (task.isStale()) return;
+      unanswered = null;
+      await accept(reply, task);
     } catch (error) {
       clearTimers();
       if (!task.isStale()) turnFailed(error, payload);
@@ -173,6 +203,16 @@ export function createConversation({ api, recorder, player, onChange }) {
       case "session_not_found":
         lose(error.code, base);
         return;
+      case "turn_limit":
+        machine.send("fail");
+        patch({
+          ...base,
+          notice: {
+            text: turnError(error.code),
+            action: { label: "End and see feedback", run: finish },
+          },
+        });
+        return;
       default: {
         machine.send("fail");
         const retry = RETRYABLE.has(error.code) && {
@@ -188,11 +228,16 @@ export function createConversation({ api, recorder, player, onChange }) {
     }
   }
 
+  const newTurnId = () => String(nextTurn++);
+
   function sendText(text) {
     const trimmed = text.trim().slice(0, MAX_TEXT);
     if (!trimmed || model.arming) return false;
     if (machine.phase !== "ready") return false;
-    submit({ text: trimmed });
+    // A failed turn goes back in the box. Sent again unchanged, it is the same
+    // turn, because the server may have counted it before the reply was lost.
+    const same = unanswered?.text === trimmed;
+    submit(same ? unanswered : { text: trimmed, turnId: newTurnId() });
     return true;
   }
 
@@ -244,6 +289,7 @@ export function createConversation({ api, recorder, player, onChange }) {
     if (!machine.send("restart")) return;
     newRun();
     model = freshModel();
+    unanswered = null;
     patch();
   }
 
@@ -299,6 +345,12 @@ export function createConversation({ api, recorder, player, onChange }) {
       return;
     }
     patch({ arming: false });
+    countdown = setTimeout(() => countDown(COUNTDOWN_S), MAX_MS - COUNTDOWN_S * 1_000);
+  }
+
+  function countDown(secondsLeft) {
+    patch({ secondsLeft });
+    if (secondsLeft > 1) countdown = setTimeout(() => countDown(secondsLeft - 1), 1_000);
   }
 
   async function releaseTalk() {
@@ -314,7 +366,7 @@ export function createConversation({ api, recorder, player, onChange }) {
       patch({ level: 0, notice: { text } });
       return;
     }
-    submit({ audio: take.blob });
+    submit({ audio: take.blob, turnId: newTurnId() });
   }
 
   /** The window lost focus. Speech the student may not know about is dropped. */

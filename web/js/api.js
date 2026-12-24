@@ -13,6 +13,9 @@ const CONTRACT_CODES = new Set([
   "session_ended",
   "bad_audio",
   "provider_error",
+  "access_code",
+  "rate_limited",
+  "turn_limit",
 ]);
 
 const MOODS = ["calm", "wary", "upset", "warm"];
@@ -149,13 +152,21 @@ export function createApi({ transport = (...args) => fetch(...args) } = {}) {
   return {
     health: () => request("/api/health", { timeout: 8_000 }),
 
-    createSession: async (signal) =>
-      parseReply(await request("/api/session", { method: "POST", signal })),
+    async createSession({ accessCode = "", signal } = {}) {
+      // Headers carry plain characters only, so anything else cannot be right.
+      if (/[^\x20-\x7e]/.test(accessCode)) throw new ApiError("access_code");
+      const headers = accessCode ? { "X-Access-Code": accessCode } : {};
+      return parseReply(await request("/api/session", { method: "POST", headers, signal }));
+    },
 
-    /** Pass either { text } or { audio: Blob }. */
-    async turn(sessionId, { text, audio }, signal) {
+    /**
+     * Pass either { text } or { audio: Blob }, with a turnId that is unique in
+     * the session. The server counts a turn once however often its ID arrives.
+     */
+    async turn(sessionId, { text, audio, turnId }, signal) {
       const form = new FormData();
       form.append("session_id", sessionId);
+      if (turnId) form.append("turn_id", turnId);
       if (audio) form.append("audio", audio, `turn.${extensionFor(audio.type)}`);
       else form.append("text", text);
       return parseReply(

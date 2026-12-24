@@ -51,6 +51,12 @@
 
         <div id="start-notice" class="notice" role="alert" hidden><p></p></div>
 
+        <!-- Shown only if the server asks for a code. -->
+        <form id="access" class="access" hidden>
+          <label for="access-code">Access code</label>
+          <input id="access-code" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" enterkeyhint="go" />
+        </form>
+
         <div class="start-actions">
           <button id="allow-mic" class="button button-quiet" type="button">
             <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3" /></svg>
@@ -94,6 +100,7 @@
             <div class="talk-words">
               <p id="talk-label" class="talk-label"></p>
               <p id="talk-hint" class="help"></p>
+              <p id="talk-countdown" class="talk-countdown" aria-hidden="true" hidden></p>
             </div>
           </div>
           <form id="composer" class="composer">
@@ -173,10 +180,7 @@
     <main id="view-feedback" class="feedback" hidden>
       <header>
         <h1 tabindex="-1">How your conversation went</h1>
-        <p id="feedback-lead" class="lead">
-          Three things to take into your next conversation. Margaret agreeing to the shower is not the
-          measure of success.
-        </p>
+        <p id="feedback-lead" class="lead"></p>
       </header>
       <p id="feedback-trainer" class="notice" hidden>
         The role-play was paused earlier. If any of it is still on your mind, please talk to your trainer.

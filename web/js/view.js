@@ -1,6 +1,9 @@
 // Renders the conversation model into the page and turns input into actions.
 // All text goes in through textContent, never as HTML.
 
+import { shouldConfirmLeaving } from "./conversation.js";
+import { feedbackLead } from "./copy.js";
+
 const VIEW_FOR = {
   start: "start",
   starting: "start",
@@ -58,6 +61,9 @@ function element(tag, className, text) {
   return node;
 }
 
+// The browser words this prompt itself.
+const confirmLeaving = (event) => event.preventDefault();
+
 const capitalise = (word) => word[0].toUpperCase() + word.slice(1);
 const dollars = (value) => `US$${value.toFixed(4)}`;
 
@@ -82,8 +88,8 @@ function talkCopy(model) {
   return [
     "Your turn. Hold to talk",
     touch
-      ? "Press and hold the button while you speak."
-      : "Hold the button or the spacebar while you speak.",
+      ? "Press and hold the button while you speak, for up to a minute."
+      : "Hold the button or the spacebar while you speak, for up to a minute.",
   ];
 }
 
@@ -198,7 +204,9 @@ export function createView() {
               "Your feedback did not come through",
               "The conversation has stopped. You can ask for the feedback again, or start over without it.",
             ]
-          : ["Preparing your feedback", "Looking back over what you said to Margaret."];
+          : model.wasPaused
+            ? ["The role-play has ended", "One moment. You can leave this page whenever you like."]
+            : ["Preparing your feedback", "Looking back over what you said to Margaret."];
     setText($("interlude-title"), title);
     setText($("interlude-text"), text);
     setHidden($("interlude-wait"), phase !== "ending");
@@ -224,7 +232,10 @@ export function createView() {
       $("mic-help"),
       mic.message || "No microphone? You can start anyway and type your side of the conversation.",
     );
-    renderNotice($("start-notice"), VIEW_FOR[phase] === "start" ? model.notice : null);
+    renderNotice($("start-notice"), model.notice);
+    const asked = $("access").hidden && model.codeNeeded;
+    setHidden($("access"), !model.codeNeeded);
+    if (asked) $("access-code").focus();
   }
 
   function renderConversation() {
@@ -232,12 +243,18 @@ export function createView() {
     const state = phase === "ready" && arming ? "arming" : phase;
     setData(talk, "state", state);
     setData(talk, "mic", mic.status);
+    setData(talk, "ending", String(model.secondsLeft !== null));
     talk.setAttribute("aria-disabled", String(phase === "thinking" || phase === "speaking"));
     talk.setAttribute("aria-pressed", String(phase === "listening"));
     talk.style.setProperty("--level", model.level.toFixed(2));
     const [label, hint] = talkCopy(model);
     setText($("talk-label"), label);
     setText($("talk-hint"), hint);
+    // Hidden from screen readers, which would talk over the student. The limit
+    // is given in advance instead, in the hint for their turn.
+    const left = model.secondsLeft;
+    setHidden($("talk-countdown"), left === null);
+    setText($("talk-countdown"), `Sending in ${left} second${left === 1 ? "" : "s"}`);
 
     // Not announced while recording, or a screen reader would talk over the student.
     const announced = { ready: label, thinking: model.slow ? hint : label }[phase];
@@ -261,6 +278,9 @@ export function createView() {
 
   function render(next) {
     model = next;
+    // Listening only when needed keeps the browser's back and forward cache working.
+    const guard = shouldConfirmLeaving(model) ? addEventListener : removeEventListener;
+    guard("beforeunload", confirmLeaving);
     const name = VIEW_FOR[model.phase];
     if (name === "start") renderStart();
     if (name === "conversation") renderConversation();
@@ -274,7 +294,7 @@ export function createView() {
     if (name === "interlude") renderInterlude();
     if (name === "feedback") {
       renderFeedback(model.feedback, model.wasPaused);
-      setHidden($("feedback-lead"), model.wasPaused); // It is about the next conversation.
+      setText($("feedback-lead"), feedbackLead(model.wasPaused));
       setHidden($("feedback-trainer"), !model.wasPaused);
       setText($("feedback-cost"), `Session cost: ${dollars(model.insight.cost)}`);
     }
@@ -344,7 +364,12 @@ export function createView() {
         if (event.currentTarget.getAttribute("aria-disabled") !== "true") handler();
       });
     click("allow-mic", () => actions.allowMic());
-    click("start", () => actions.begin());
+    const begin = () => actions.begin($("access-code").value);
+    click("start", begin);
+    $("access").addEventListener("submit", (event) => {
+      event.preventDefault();
+      begin();
+    });
     click("end", () => actions.finish());
     click("resume", () => actions.resume());
     click("trainer-end", () => actions.finish());

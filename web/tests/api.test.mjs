@@ -14,7 +14,7 @@ const respond = (body, status = 200) =>
 const code = (expected) => (error) => error.code === expected;
 
 test("every contract error code reaches the caller", async () => {
-  for (const name of ["no_speech", "bad_audio", "provider_error", "session_paused", "session_ended", "session_not_found"]) {
+  for (const name of ["no_speech", "bad_audio", "provider_error", "session_paused", "session_ended", "session_not_found", "rate_limited", "turn_limit"]) {
     const api = fakeApi();
     const { sessionId } = await api.createSession();
     await assert.rejects(api.turn(sessionId, { text: `!${name}` }), code(name));
@@ -57,7 +57,7 @@ test("responses that are not the contract become clear errors", async () => {
 
 test("a cancelled request is told apart from a failed one", async () => {
   const controller = new AbortController();
-  const pending = createApi({ transport: createFakeTransport(new URLSearchParams("delay=5000")) }).createSession(controller.signal);
+  const pending = createApi({ transport: createFakeTransport(new URLSearchParams("delay=5000")) }).createSession({ signal: controller.signal });
   controller.abort();
   await assert.rejects(pending, code("aborted"));
 });
@@ -78,4 +78,21 @@ test("audio is uploaded with a file name that matches its type", async () => {
 test("the recorder falls back to MP4 where WebM is missing, as in older Safari", () => {
   assert.equal(pickFormat((type) => type === "audio/mp4"), "audio/mp4");
   assert.equal(pickFormat(() => false), "");
+});
+
+test("the turn ID and the access code travel in the form and a header, not the address", async () => {
+  const calls = [];
+  const api = createApi({
+    transport: async (path, init) => {
+      calls.push([path, init]);
+      return Response.json({ session_id: "a", reply_text: "Hello", speaker: "margaret" });
+    },
+  });
+  await api.createSession({ accessCode: "tea" });
+  await api.createSession();
+  await api.turn("a", { text: "Hello", turnId: "7" });
+  assert.equal(calls[0][0], "/api/session");
+  assert.equal(calls[0][1].headers["X-Access-Code"], "tea");
+  assert.equal(calls[1][1].headers["X-Access-Code"], undefined);
+  assert.equal(calls[2][1].body.get("turn_id"), "7");
 });

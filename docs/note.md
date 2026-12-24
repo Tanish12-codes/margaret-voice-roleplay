@@ -1,13 +1,13 @@
 # Margaret voice role-play: design note
 
-**Status: draft.** This prototype is **not clinically validated** and **has not been reviewed by aged care trainers**. Its feedback is a prompt for discussion with a trainer, not an assessment.
+This prototype is **not clinically validated** and **has not been reviewed by aged care trainers**. Its feedback is a prompt for discussion with a trainer, not an assessment.
 
 ## Design choices
 
 - **Hold to talk.** The student controls when they are heard, and recording is blocked while Margaret speaks.
 - **Rules decide, the model speaks.** Gemini, with Groq as backup, labels the student's approach and words Margaret's lines. Ordinary code sets her trust and mood and decides whether she may agree.
 - **A respectful "no" can be a good result.** Agreeing to the shower is never presented as the goal.
-- **Distress leaves the role-play completely.** A phrase check and the model both look for it, and the more worried one wins. The screen and voice change and point to the trainer. Rudeness should not trigger it.
+- **Distress leaves the role-play completely.** A phrase check and the model both look for it, and the more worried one wins. The screen and voice change and point to the trainer. Rudeness should not trigger it. If a turn cannot be checked, the error message points to the trainer too.
 - **Safety text never waits long for sound.** The safety message first took 13.6 seconds to arrive. Its audio is now prepared at the start, and the server waits at most 1.5 seconds for it, then sends the text alone.
 
 ## Evidence behind the design
@@ -21,7 +21,7 @@ These sources informed the design. None of them tested this prototype.
 
 ## Limitations
 
-- Distress detection can miss real distress or pause without need. Keep a trainer nearby.
+- Distress detection can miss real distress, so keep a trainer nearby. On 32 new test lines, the phrase check alone caught only 4 of 12 distressed ones, and paused on none of the 20 rude or harmless ones. The model normally covers this gap, but not when it is down.
 - Accents, quiet speech and noise may cause transcription errors, which affect the feedback too.
 - One scenario, in English. A server restart ends every session, as nothing is stored.
 - What students say goes to Deepgram, Gemini and, when used, Groq, so no real personal details.
@@ -30,7 +30,7 @@ These sources informed the design. None of them tested this prototype.
 
 **About US$0.025** for six turns, at paid list prices on 23 December 2026. The language model part, US$0.0037, is the measured average of three sessions. Transcription (US$0.0031) and voice (US$0.0184) are estimates, for 7 seconds of speech and 100 characters of reply per turn. Opening and safety audio adds about US$0.03 per server start, shared by all sessions.
 
-**Reply time is about 9.7 seconds** with Gemini first, or 6.8 with Groq first. This adds up the median time of each step, from 2 to 28 test runs per step; whole turns were not timed. Creating the voice is slowest, at 4.6 seconds. Session length with real students: **TODO**.
+**Reply time is about 9.7 seconds** with Gemini first, or 6.8 with Groq first. This adds up the median time of each step, from 2 to 28 test runs per step; whole turns were not timed. Creating the voice is slowest, at 4.6 seconds. Session length has not been measured with real students.
 
 ## Next steps
 
